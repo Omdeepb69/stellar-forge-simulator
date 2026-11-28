@@ -17,7 +17,10 @@ def _make_game():
     from stellar_forge.core.game import Game
     game = Game(headless=True)
     game.new_game(seed=1)
+    game.scenes._pending = None
     game.scenes.stack = [game.space]
+    game.space.on_enter()
+    game.dialogue.queue.clear()
     return game
 
 
@@ -41,33 +44,57 @@ class TestTouchOverlay:
     def test_finger_down_produces_virtual_key(self):
         game = _make_game()
         game.touch.enabled = True
-        # Simulate a FINGERDOWN in the FIRE button zone (right side, bottom)
+        # Simulate a FINGERDOWN in the primary FIRE button zone
         from stellar_forge import config
-        from stellar_forge.ui.touch import _RB_X, _RB_Y
-        # Normalise to 0..1 range (what SDL provides)
-        nx = _RB_X / config.SCREEN_W
-        ny = _RB_Y / config.SCREEN_H
+        key, _lbl, bx, by, _r, _hi = game.touch._action_buttons()[0]
+        nx = bx / config.SCREEN_W
+        ny = by / config.SCREEN_H
         event = pygame.event.Event(pygame.FINGERDOWN, x=nx, y=ny,
                                    finger_id=1, dx=0.0, dy=0.0, pressure=1.0)
         consumed = game.touch.handle_event(event)
         assert consumed is True
-        assert pygame.K_SPACE in game.touch.held
+        assert key in game.touch.held
 
     def test_finger_up_releases_key(self):
         game = _make_game()
         game.touch.enabled = True
         from stellar_forge import config
-        from stellar_forge.ui.touch import _RB_X, _RB_Y
-        nx = _RB_X / config.SCREEN_W
-        ny = _RB_Y / config.SCREEN_H
+        key, _lbl, bx, by, _r, _hi = game.touch._action_buttons()[0]
+        nx = bx / config.SCREEN_W
+        ny = by / config.SCREEN_H
         down = pygame.event.Event(pygame.FINGERDOWN, x=nx, y=ny,
                                   finger_id=2, dx=0.0, dy=0.0, pressure=1.0)
         game.touch.handle_event(down)
-        assert pygame.K_SPACE in game.touch.held
+        assert key in game.touch.held
         up = pygame.event.Event(pygame.FINGERUP, x=nx, y=ny,
                                 finger_id=2, dx=0.0, dy=0.0, pressure=0.0)
         game.touch.handle_event(up)
-        assert pygame.K_SPACE not in game.touch.held
+        assert key not in game.touch.held
+
+    def test_smart_context_button_and_map_back_pill(self):
+        game = _make_game()
+        game.touch.enabled = True
+        # Space: default smart action is AUTO; when dock_target is set it becomes DOCK (E)
+        key, lbl, hi = game.touch._smart_action()
+        assert lbl == "AUTO" and not hi
+        game.space.dock_target = object()
+        key, lbl, hi = game.touch._smart_action()
+        assert key == pygame.K_e and lbl == "DOCK" and hi
+        game.space.dock_target = None
+        game.space.land_target = object()
+        key, lbl, hi = game.touch._smart_action()
+        assert key == pygame.K_l and lbl == "LAND" and hi
+
+        # MapScene shows Back pill and tapping it posts ESC
+        from stellar_forge.scenes.map import MapScene
+        from stellar_forge import config
+        m = MapScene(game, game.space)
+        game.scenes.push(m)
+        assert game.touch._show_back_pill() is True
+        br = game.touch._back_rect()
+        ev = pygame.event.Event(pygame.FINGERDOWN, x=br.centerx / config.SCREEN_W,
+                                y=br.centery / config.SCREEN_H, finger_id=9, dx=0.0, dy=0.0, pressure=1.0)
+        assert game.touch.handle_event(ev) is True
 
     def test_joystick_produces_directional_keys(self):
         game = _make_game()

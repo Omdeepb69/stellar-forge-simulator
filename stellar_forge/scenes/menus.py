@@ -187,7 +187,7 @@ class Backdrop:
         self.t = 0.0
         from ..ui.backdrop import pixel_sky
         from ..world.planet_art import render_planet
-        self.sky = pixel_sky()
+        self.sky = pixel_sky(w=max(320, (config.SCREEN_W + 3) // 4))
         planet = render_planet(11, None, False, False, biome="forest", size=150)
         self.planet = pygame.transform.scale(planet, (planet.get_width() * 4, planet.get_height() * 4))
         moon = render_planet(4, None, False, False, biome="barren", size=26)
@@ -405,8 +405,9 @@ class TitleScene(Scene):
                 self._save_card(surf, m)
         th.text(surf, f"v{__version__}", (config.SCREEN_W - 16, config.SCREEN_H - 14), 2, (120, 130, 160),
                 "bottomright", outline=True)
-        th.text(surf, "↑↓ choose   Enter select   F11 fullscreen", (16, config.SCREEN_H - 14), 2, (120, 130, 160),
-                "bottomleft", outline=True)
+        if not self.game.touch.enabled:
+            th.text(surf, "↑↓ choose   Enter select   F11 fullscreen", (16, config.SCREEN_H - 14), 2, (120, 130, 160),
+                    "bottomleft", outline=True)
 
     def _save_card(self, surf, alpha) -> None:
         """A small card beside Continue: chapter, Keys/Shards, credits, play time."""

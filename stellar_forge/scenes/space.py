@@ -1034,8 +1034,9 @@ class SpaceScene(Scene):
         talking = g.dialogue.active
         if self.autopilot is not None and not talking:
             tp = self.autopilot[1]()
+            cancel_hint = "steer to cancel" if g.touch.enabled else f"[{g.input.key_name('autopilot')}] or steer to cancel"
             hud.prompt(surf, f"AUTOPILOT  ->  {self.autopilot[0]}   {tp.distance_to(self.ship.pos) / 100:.0f} km   "
-                             f"([{g.input.key_name('autopilot')}] or steer to cancel)", (140, 230, 255),
+                             f"({cancel_hint})", (140, 230, 255),
                        y=hud.PROMPT_Y - 48)
         self._draw_weapon(surf)
         if talking:

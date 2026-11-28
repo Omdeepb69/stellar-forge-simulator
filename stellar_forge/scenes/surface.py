@@ -801,7 +801,7 @@ class SurfaceScene(Scene):
             hud.prompt(surf, *self.prompt)
         if self.pilot.submerged and self.pilot.liquid[2]["damage"]:
             hud.warning(surf, f"{self.pilot.liquid[0].upper()}! GET OUT!", self.clock)
-        if self.game.settings.show_hints and not self.game.dialogue.active:
+        if self.game.settings.show_hints and not self.game.dialogue.active and not self.game.touch.enabled:
             k = self.game.input.key_name
             text(surf, hud.fit(f"A/D move  W jump/jet  SPACE sword  F blaster  {k('heal')} heal  "
                                "E interact  B logbook", config.SCREEN_W - 2 * 250),

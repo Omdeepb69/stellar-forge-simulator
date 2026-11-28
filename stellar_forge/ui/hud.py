@@ -54,6 +54,15 @@ PROMPT_Y = config.SCREEN_H - 150
 SAFE = pygame.Rect(54, 176, config.SCREEN_W - 108, config.SCREEN_H - 176 - 200)   # where edge arrows may go
 LAYOUT = {"left_bottom": 150, "right_bottom": 120, "center_top": 70}
 _LABELS: list = []          # edge-arrow labels drawn this frame (so they never stack)
+TOUCH_UI = config.IS_ANDROID
+
+
+def refresh_layout() -> None:
+    """Recompute screen-edge anchors when SCREEN_W adapts to a phone screen."""
+    global CENTER_X1, PROMPT_Y, SAFE
+    CENTER_X1 = config.SCREEN_W - M - RIGHT_W - 16
+    PROMPT_Y = config.SCREEN_H - 150
+    SAFE = pygame.Rect(54, 176, config.SCREEN_W - 108, config.SCREEN_H - 176 - 200)
 
 
 def begin_frame() -> None:
@@ -302,12 +311,17 @@ _KEY = re.compile(r"^\[([^\]]+)\]\s*(.*)$")
 
 
 def prompt(surf, msg: str, color=(255, 240, 150), y=None) -> None:
-    """``"[E] Enter the shrine"`` -> key cap + label on a slim plaque."""
+    """``"[E] Enter the shrine"`` -> key cap + label (or tappable pill on touch)."""
     th = theme()
     y = y or PROMPT_Y
     msg = fit(msg, 760)
     m = _KEY.match(msg)
-    if m:
+    if m and TOUCH_UI:
+        label = f"TAP · {m.group(2)}"
+        w = pixelfont.width(label, 2) + 40
+        r = th.plate(surf, ((config.SCREEN_W - w) // 2, y - 22, w, 44), gold=True)
+        text(surf, label, r.center, 16, color, anchor="center", bold=True)
+    elif m:
         th.prompt(surf, (config.SCREEN_W // 2, y), m.group(1)[:5], m.group(2))
     else:
         w = pixelfont.width(msg, 2) + 40

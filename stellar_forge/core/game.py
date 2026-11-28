@@ -38,9 +38,15 @@ class Game:
         self._display: pygame.Surface | None = None
         if config.IS_ANDROID and not headless:
             # Avoid pygame.SCALED/FULLSCREEN/vsync on Android SDL2 (can clash with
-            # SDLActivity's SurfaceView/EGL context). Render to a 1280x720 canvas
-            # and scale-blit cleanly onto the native display surface.
+            # SDLActivity's SurfaceView/EGL context). Match the phone's exact aspect
+            # ratio by adjusting logical SCREEN_W (keeping SCREEN_H=720) so there are
+            # zero black bars, then scale-blit cleanly onto the native display surface.
             self._display = pygame.display.set_mode((0, 0))
+            dw, dh = self._display.get_size()
+            if dw > 0 and dh > 0:
+                config.SCREEN_W = max(1280, min(1920, (int(round(config.SCREEN_H * dw / dh)) // 2) * 2))
+                from ..ui import hud
+                hud.refresh_layout()
             self.screen = pygame.Surface((config.SCREEN_W, config.SCREEN_H))
         else:
             flags = (pygame.SCALED | pygame.RESIZABLE) if not headless else 0
@@ -107,6 +113,8 @@ class Game:
             self.input.rebuild_bindings()
         if hasattr(self, "touch"):
             self.touch.enabled = getattr(s, "touch_controls", False) or config.IS_ANDROID
+            from ..ui import hud
+            hud.TOUCH_UI = self.touch.enabled
 
     # ------------------------------------------------------------------
     # game feel
@@ -479,6 +487,9 @@ class Game:
                     self.save()
                 self.running = False
             elif event.type == pygame.KEYDOWN and event.key == pygame.K_RETURN and self.dialogue.active:
+                self.dialogue.advance()
+                continue
+            elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 and self.dialogue.active:
                 self.dialogue.advance()
                 continue
             elif event.type == pygame.KEYDOWN and event.key == pygame.K_F3:
