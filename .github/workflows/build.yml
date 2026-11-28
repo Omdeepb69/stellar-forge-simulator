@@ -154,7 +154,7 @@ jobs:
       - name: Show buildozer tail on failure
         if: failure()
         run: |
-          tail -n 120 buildozer.log || true
+          grep -v '^#     ' buildozer.log | tail -n 100 || true
 
       - name: Upload buildozer log on failure
         if: failure()
