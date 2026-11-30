@@ -14,7 +14,7 @@ from pygame.math import Vector2
 from .. import __version__, config
 from ..core.game_state import SLOTS, GameState, slot_path
 from ..core.scene import Scene
-from ..ui.text import bar, panel, text
+from ..ui.text import bar, panel, text, wrap
 
 GOLD = config.UI_GOLD
 CYAN = (140, 210, 255)
@@ -38,7 +38,7 @@ MENU_ICONS = {"Continue": "play", "New Game": "plus", "Load Game": "folder", "Lo
               "Save game": "folder", "Controls": "gear", "Save & quit to title": "door", "Launch": "play",
               "Random seed": "plus", "Back": "door", "Title screen": "door", "New game": "plus",
               "Continue from last save": "play", "Host Co-op": "star", "Join Co-op": "plus",
-              "Disconnect": "door"}
+              "Disconnect": "door", "World settings": "gear"}
 
 
 class Menu:
@@ -141,8 +141,8 @@ CONTROLS = [
     ("Y  LB  RB  LT  RT", "Land   boost   blaster   brake   thrust (View: map)"),
     ("On foot", "A jump    X sword    Y interact    RB blaster    L3: Corps"),
     ("TOUCH SCREEN", ""),
-    ("Left stick / D-pad", "Steer & thrust (space)  ·  walk & jump (on foot)"),
-    ("Right buttons", "Scene actions (toggle in Settings or auto on Android)"),
+    ("Left stick", "Point where to fly (space)  ·  walk left/right (on foot)"),
+    ("Right buttons", "FIRE / BRAKE in space  ·  STRIKE / JUMP / GUN on foot  ·  glowing = do it"),
 ]
 
 
@@ -293,7 +293,8 @@ class TitleScene(Scene):
     def _find_latest(self):
         """Continue = the most recently played slot."""
         paths = [p for p in [slot_path(i) for i in range(SLOTS)] if p.exists()]
-        if config.SAVE_FILE.exists() and config.SAVE_FILE not in paths:
+        if (config.SAVE_FILE.exists() and config.SAVE_FILE not in paths
+                and not config.SAVE_FILE.name.startswith("coop_")):
             paths.append(config.SAVE_FILE)
         self.latest = max(paths, key=lambda p: p.stat().st_mtime) if paths else None
         self.save = GameState.load(self.latest) if self.latest else None
@@ -308,7 +309,7 @@ class TitleScene(Scene):
         if self.save and self.save.forge_restored:
             items.append(("New Game +", self._ng_plus, "New galaxy, harder foes, keep your gear"))
         items += [("Logbook", self._logbook, "Achievements, codex and stats"),
-                  ("Host Co-op", self._host, "Host a LAN/IP or Room-Code co-op game"),
+                  ("Host Co-op", self._host, "Pick one of your 3 worlds and open it to friends"),
                   ("Join Co-op", self._join, "Join a friend's co-op game"),
                   ("Settings", self._settings, "Audio, display, controls and touch"),
                   ("Credits", self._credits, ""),
@@ -360,7 +361,7 @@ class TitleScene(Scene):
         self.game.scenes.push(CreditsScene(self.game))
 
     def _host(self):
-        self.game.scenes.push(HostScene(self.game))
+        self.game.scenes.push(SlotScene(self.game, "host"))
 
     def _join(self):
         self.game.scenes.push(JoinScene(self.game))
@@ -427,27 +428,99 @@ class TitleScene(Scene):
                 (card.right - 20, card.y + 18), 2, th.c["dim"], "topright")
 
 
+def _keyboard(on: bool, rect: pygame.Rect | None = None) -> None:
+    """Show / hide the phone's on-screen keyboard (desktop text input is always on)."""
+    if not config.IS_ANDROID:
+        return
+    try:
+        if on:
+            if rect is not None:
+                pygame.key.set_text_input_rect(rect)
+            pygame.key.start_text_input()
+        else:
+            pygame.key.stop_text_input()
+    except (pygame.error, AttributeError):
+        pass
+
+
+def _world_summary(world: dict) -> str:
+    from ..systems import world_settings as ws
+    return (f"Enemies {ws.label(world, 'enemies')}  ·  Fuel {ws.label(world, 'fuel')}  ·  "
+            f"Income {ws.label(world, 'rewards')}  ·  {ws.label(world, 'max_players')} players")
+
+
 class NewGameScene(Scene):
+    """Create a world: name it, pick a seed, difficulty and world settings."""
     is_overlay = True
     menu = True
 
     DIFFS = ["story", "normal", "hard"]
+    FIELDS = ("name", "seed")
 
-    def __init__(self, game, overwrite: bool, slot: int | None = None):
+    def __init__(self, game, overwrite: bool, slot: int | None = None, on_created=None):
         super().__init__(game)
+        from ..systems import world_settings
         self.overwrite = overwrite
         self.slot = slot
+        self.on_created = on_created          # host flow: called after the world exists
+        self.name = ""
         self.seed = str(random.randint(1, 999_999))
         self.diff = "normal"
-        self.menu = Menu([("Launch", self._launch), ("Difficulty", self._cycle_diff), ("Random seed", self._reroll),
-                          ("Back", self._back)], 432, game, 320)
+        self.world = world_settings.defaults()
+        self.error = ""
+        # on a phone the keyboard only opens when the name box is tapped
+        self.focus = "menu" if config.IS_ANDROID else "name"
+        self.panel = pygame.Rect((config.SCREEN_W - 600) // 2, 84, 600, 612)
+        self.menu = Menu([("Launch", self._launch), ("Difficulty", self._cycle_diff),
+                          ("World settings", self._world_settings), ("Random seed", self._reroll),
+                          ("Back", self._back)], self.panel.y + 262, game, 340)
         self.menu.ROW = 44
 
+    # --- layout -----------------------------------------------------------
+    def _box(self, field: str) -> pygame.Rect:
+        r = self.panel
+        y = r.y + 92 if field == "name" else r.y + 176
+        return pygame.Rect(r.centerx - 200, y, 400, 46)
+
+    # --- focus ------------------------------------------------------------
+    def _set_focus(self, f: str) -> None:
+        if f == self.focus:
+            return
+        self.focus = f
+        _keyboard(f in self.FIELDS, self._box(f) if f in self.FIELDS else None)
+        self.game.audio.play("ui", 0.3)
+
+    def on_enter(self) -> None:
+        if self.focus in self.FIELDS:
+            _keyboard(True, self._box(self.focus))
+
+    def on_pause(self) -> None:
+        _keyboard(False)
+
+    def on_resume(self) -> None:
+        if self.focus in self.FIELDS:
+            _keyboard(True, self._box(self.focus))
+
+    def on_exit(self) -> None:
+        _keyboard(False)
+
+    # --- actions ------------------------------------------------------------
     def _cycle_diff(self, d=1):
         i = self.DIFFS.index(self.diff)
         self.diff = self.DIFFS[(i + d) % 3]
 
+    def _world_settings(self):
+        self.game.scenes.push(WorldSettingsScene(self.game, self.world, creating=True))
+
     def _launch(self):
+        from ..systems import world_settings
+        name = world_settings.clean_name(self.name)
+        if not name:
+            self.error = "Give your world a name first"
+            self.game.audio.play("deny")
+            self.focus = "menu"
+            self._set_focus("name")
+            return
         try:
             seed = int(self.seed) if self.seed else random.randint(1, 999_999)
         except ValueError:
@@ -455,7 +528,13 @@ class NewGameScene(Scene):
         if self.slot is not None:
             self.game.select_save(slot_path(self.slot))
             self.game.settings.last_slot = self.slot
-        self.game.new_game(seed=seed, difficulty=self.diff)
+        _keyboard(False)
+        self.game.new_game(seed=seed, difficulty=self.diff, switch_scene=False, name=name, world=self.world)
+        if self.on_created is not None:
+            self.on_created()
+        else:                                   # a brand-new world opens with the cinematic
+            from .intro import IntroScene
+            self.game.scenes.switch(IntroScene(self.game, on_done=self.game.enter_world))
 
     def _reroll(self):
         self.seed = str(random.randint(1, 999_999))
@@ -463,48 +542,196 @@ class NewGameScene(Scene):
     def _back(self):
         self.game.scenes.pop()
 
+    # --- input --------------------------------------------------------------
     def handle_event(self, e) -> None:
+        from ..systems import world_settings
+        if e.type == pygame.TEXTINPUT and self.focus in self.FIELDS:
+            if self.focus == "name":
+                for ch in e.text:
+                    if ch.isprintable() and len(self.name) < world_settings.NAME_MAX:
+                        self.name += ch
+                        self.error = ""
+            else:
+                for ch in e.text:
+                    if ch.isdigit() and len(self.seed) < 9:
+                        self.seed += ch
+            self.game.audio.play("ui", 0.2)
+            return
         if e.type == pygame.KEYDOWN:
             if e.key == pygame.K_ESCAPE:
-                self._back()
+                if self.focus in self.FIELDS and config.IS_ANDROID:
+                    self._set_focus("menu")       # first Back just closes the keyboard
+                else:
+                    self._back()
                 return
-            if e.key == pygame.K_BACKSPACE:
-                self.seed = self.seed[:-1]
+            order = ["name", "seed", "menu"]
+            if self.focus in self.FIELDS:
+                if e.key == pygame.K_BACKSPACE:
+                    if self.focus == "name":
+                        self.name = self.name[:-1]
+                    else:
+                        self.seed = self.seed[:-1]
+                elif e.key in (pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_TAB, pygame.K_DOWN):
+                    if e.key == pygame.K_TAB and e.mod & pygame.KMOD_SHIFT:
+                        self._set_focus(order[(order.index(self.focus) - 1) % 3])
+                    else:
+                        self._set_focus(order[order.index(self.focus) + 1])
+                        if self.focus == "menu":
+                            self.menu.index = 0
+                elif e.key == pygame.K_UP and self.focus == "seed":
+                    self._set_focus("name")
+                return                            # typed letters never drive the menu
+            if e.key == pygame.K_TAB:
+                self._set_focus("name")
+                return
+            if e.key == pygame.K_UP and self.menu.index == 0:
+                self._set_focus("seed")
                 return
             if e.key in (pygame.K_LEFT, pygame.K_RIGHT) and self.menu.index == 1:
                 self._cycle_diff(1 if e.key == pygame.K_RIGHT else -1)
                 self.game.audio.play("ui", 0.5)
                 return
-            if e.unicode and e.unicode.isdigit() and len(self.seed) < 9:
-                self.seed += e.unicode
-                self.game.audio.play("ui", 0.3)
-                return
+        if e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
+            for f in self.FIELDS:
+                if self._box(f).inflate(0, 16).collidepoint(e.pos):
+                    self.focus = "menu"           # force the keyboard to (re)open on tap
+                    self._set_focus(f)
+                    return
+            if any(r.collidepoint(e.pos) for r in self.menu.rects()):
+                self._set_focus("menu")
         self.menu.handle(e)
 
     def update(self, dt) -> None:
         self.menu.update(dt)
+
+    # --- draw -----------------------------------------------------------------
+    def _field(self, surf, field: str, label: str, value: str, placeholder: str) -> None:
+        box = self._box(field)
+        focused = self.focus == field
+        text(surf, label, (box.x, box.y - 6), 13, GOLD if focused else CYAN, bold=True, anchor="bottomleft")
+        panel(surf, box, color=(4, 8, 20, 255), border=GOLD if focused else (70, 90, 130), radius=6)
+        cursor = "_" if focused and int(pygame.time.get_ticks() / 400) % 2 else ""
+        if value:
+            text(surf, value + cursor, (box.x + 16, box.centery), 22, (255, 255, 255), bold=True, anchor="midleft")
+        else:
+            text(surf, placeholder + cursor, (box.x + 16, box.centery), 18, (120, 130, 160), anchor="midleft")
 
     def draw(self, surf) -> None:
         veil(surf, 210)
         from ..systems.items import DIFFICULTY
         self.menu.items[1] = (f"Difficulty: {DIFFICULTY[self.diff]['name']}", self._cycle_diff,
                               DIFFICULTY[self.diff]["desc"])
-        r = pygame.Rect((config.SCREEN_W - 560) // 2, 170, 560, 470)
+        self.menu.items[2] = ("World settings", self._world_settings, _world_summary(self.world))
+        r = self.panel
         panel(surf, r, color=(8, 14, 30, 240), border=GOLD)
-        text(surf, "NEW VOYAGE" + (f"  ·  SLOT {self.slot + 1}" if self.slot is not None else ""),
-             (r.centerx, r.y + 22), 26, GOLD, bold=True, anchor="midtop")
-        text(surf, "Every seed is a different, infinite galaxy.", (r.centerx, r.y + 62), 15, (190, 205, 230),
-             anchor="midtop")
-        box = pygame.Rect(r.centerx - 140, r.y + 100, 280, 50)
-        panel(surf, box, color=(4, 8, 20, 255), border=CYAN, radius=6)
-        cursor = "_" if int(pygame.time.get_ticks() / 400) % 2 else " "
-        text(surf, f"SEED  {self.seed}{cursor}", box.center, 22, (255, 255, 255), bold=True, anchor="center")
-        text(surf, "type digits to choose a seed", (r.centerx, box.bottom + 8), 12, (140, 150, 180),
-             anchor="midtop")
-        if self.overwrite:
-            text(surf, "Warning: this replaces your current save.", (r.centerx, box.bottom + 32), 14,
+        text(surf, "NEW WORLD" + (f"  ·  SLOT {self.slot + 1}" if self.slot is not None else ""),
+             (r.centerx, r.y + 18), 26, GOLD, bold=True, anchor="midtop")
+        tap = "tap" if config.IS_ANDROID else "type"
+        self._field(surf, "name", "WORLD NAME", self.name, f"{tap} to name your world")
+        self._field(surf, "seed", "SEED  (every seed is a different galaxy)", self.seed, f"{tap} digits")
+        y = self._box("seed").bottom + 12
+        if self.error:
+            text(surf, self.error, (r.centerx, y), 14, config.UI_DANGER, bold=True, anchor="midtop")
+        elif self.overwrite:
+            text(surf, "Warning: this replaces the world in this slot.", (r.centerx, y), 14,
                  config.UI_WARN, bold=True, anchor="midtop")
         self.menu.draw(surf)
+
+
+class WorldSettingsScene(Scene):
+    """World rules. While creating every option is open; later the starting ones are locked."""
+    is_overlay = True
+    menu = True
+
+    def __init__(self, game, world: dict, creating: bool, title: str = ""):
+        super().__init__(game)
+        self.world = world
+        self.creating = creating
+        self.title = title
+        self.index = 0
+        self.frame = pygame.Rect((config.SCREEN_W - 680) // 2, 110, 680, 520)
+
+    def _rows(self) -> list[str]:
+        from ..systems.world_settings import OPTIONS
+        return [k for k, o in OPTIONS.items() if self.creating or o[3]] + ["back"]
+
+    def _rects(self) -> list[pygame.Rect]:
+        f = self.frame
+        return [pygame.Rect(f.x + 40, f.y + 96 + i * 62, f.w - 80, 52) for i in range(len(self._rows()))]
+
+    def _activate(self, d: int = 1) -> None:
+        from ..systems import world_settings
+        row = self._rows()[self.index]
+        if row == "back":
+            self._close()
+            return
+        world_settings.cycle(self.world, row, d)
+        self.game.audio.play("ui", 0.5)
+
+    def _close(self) -> None:
+        if not self.creating:
+            net = self.game.net
+            if net is not None and net.is_host and hasattr(net.transport, "max_players"):
+                net.transport.max_players = self.game._max_players()
+            self.game.save()
+            self.game.toasts.add("World settings saved", config.UI_GOOD, 2.0)
+        self.game.scenes.pop()
+
+    def handle_event(self, e) -> None:
+        rows = self._rows()
+        if e.type == pygame.KEYDOWN:
+            if e.key == pygame.K_ESCAPE:
+                self._close()
+            elif e.key in (pygame.K_UP, pygame.K_w):
+                self.index = (self.index - 1) % len(rows)
+                self.game.audio.play("ui", 0.4)
+            elif e.key in (pygame.K_DOWN, pygame.K_s):
+                self.index = (self.index + 1) % len(rows)
+                self.game.audio.play("ui", 0.4)
+            elif e.key in (pygame.K_LEFT, pygame.K_a):
+                if rows[self.index] != "back":
+                    self._activate(-1)
+            elif e.key in (pygame.K_RIGHT, pygame.K_d, pygame.K_RETURN, pygame.K_KP_ENTER, pygame.K_SPACE):
+                self._activate(1)
+        elif e.type == pygame.MOUSEMOTION:
+            for i, r in enumerate(self._rects()):
+                if r.collidepoint(e.pos):
+                    self.index = i
+        elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
+            for i, r in enumerate(self._rects()):
+                if r.collidepoint(e.pos):
+                    self.index = i
+                    # tap the left third to step back, anywhere else to step forward
+                    self._activate(-1 if e.pos[0] < r.x + r.w // 3 and rows[i] != "back" else 1)
+
+    def draw(self, surf) -> None:
+        from ..systems import world_settings as ws
+        veil(surf, 215)
+        f = self.frame
+        panel(surf, f, color=(8, 14, 30, 245), border=GOLD)
+        text(surf, "WORLD SETTINGS", (f.centerx, f.y + 18), 26, GOLD, bold=True, anchor="midtop")
+        if self.title:
+            text(surf, self.title, (f.centerx, f.y + 56), 15, CYAN, anchor="midtop")
+        rows = self._rows()
+        for i, (row, r) in enumerate(zip(rows, self._rects())):
+            sel = i == self.index
+            panel(surf, r, color=(24, 44, 76, 235) if sel else (10, 18, 36, 220),
+                  border=GOLD if sel else (60, 80, 120), radius=6, corners=False)
+            if row == "back":
+                text(surf, "Done", r.center, 18, (255, 235, 190) if sel else (210, 220, 240), bold=True,
+                     anchor="center")
+                continue
+            text(surf, ws.OPTIONS[row][0], (r.x + 18, r.centery), 18, (255, 235, 190) if sel else (210, 220, 240),
+                 anchor="midleft")
+            text(surf, f"<  {ws.label(self.world, row)}  >", (r.right - 18, r.centery), 18, CYAN, bold=True,
+                 anchor="midright")
+        row = rows[self.index]
+        desc = ws.OPTIONS[row][2] if row != "back" else ""
+        if desc:
+            text(surf, desc, (f.centerx, f.bottom - 56), 14, (190, 205, 230), anchor="midtop")
+        if not self.creating:
+            text(surf, "Starting credits can only be chosen when a world is created.", (f.centerx, f.bottom - 30),
+                 12, (140, 150, 180), anchor="midtop")
 
 
 class SlotScene(Scene):
@@ -525,6 +752,27 @@ class SlotScene(Scene):
 
     def _pick(self, i):
         st = self.saves[i]
+        if self.mode == "host":
+            self.game.settings.last_slot = i
+            self.game.select_save(slot_path(i))
+            if st is not None:
+                if not self.game.continue_game(switch_scene=False):
+                    self.game.audio.play("deny")
+                    self.game.toasts.add("That world could not be read", config.UI_DANGER)
+                    return
+                self.game.scenes.push(HostScene(self.game, slot=i))
+            else:
+                g = self.game
+                self.game.scenes.pop()
+                def to_host():
+                    from .intro import IntroScene
+
+                    def after():
+                        g.scenes.switch(TitleScene(g))
+                        g.scenes.push(HostScene(g, slot=i), force=True)
+                    g.scenes.switch(IntroScene(g, on_done=after))
+                self.game.scenes.push(NewGameScene(g, overwrite=False, slot=i, on_created=to_host))
+            return
         if self.mode == "load":
             if st is None:
                 self.game.audio.play("deny")
@@ -560,8 +808,8 @@ class SlotScene(Scene):
     def draw(self, surf) -> None:
         from ..systems.quests import CHAPTERS
         veil(surf, 225)
-        text(surf, "CHOOSE A SLOT" if self.mode == "new" else "LOAD GAME", (config.SCREEN_W // 2, 245), 30, GOLD,
-             bold=True, anchor="center")
+        title = {"new": "CHOOSE A SLOT", "load": "LOAD GAME", "host": "HOST CO-OP  ·  CHOOSE A WORLD"}[self.mode]
+        text(surf, title, (config.SCREEN_W // 2, 245), 30, GOLD, bold=True, anchor="center")
         for i, (r, st) in enumerate(zip(self._rects(), self.saves)):
             sel = i == self.index
             panel(surf, r, color=(16, 30, 56, 240) if sel else (8, 14, 30, 220), border=GOLD if sel else CYAN,
@@ -569,11 +817,12 @@ class SlotScene(Scene):
             text(surf, f"SLOT {i + 1}", (r.x + 18, r.y + 16), 14, CYAN, bold=True)
             if st is None:
                 text(surf, "Empty", (r.centerx, r.centery), 22, (150, 160, 185), anchor="center")
-                text(surf, "Start a new voyage here" if self.mode == "new" else "", (r.centerx, r.centery + 30), 13,
-                     (130, 140, 165), anchor="center")
+                hint = {"new": "Start a new voyage here", "host": "Create a new world to host", "load": ""}
+                text(surf, hint[self.mode], (r.centerx, r.centery + 30), 13, (130, 140, 165), anchor="center")
                 continue
             ch = CHAPTERS[min(st.chapter, len(CHAPTERS) - 1)]
-            text(surf, ch["title"], (r.x + 18, r.y + 46), 20, (255, 235, 190), bold=True)
+            text(surf, st.world_name or ch["title"], (r.x + 18, r.y + 46), 20, (255, 235, 190),
+                 bold=True)
             rows = [f"Chapter {st.chapter + 1}  ·  {st.diff['name']}", f"Keys {len(st.relics)}/3  ·  "
                     f"Shards {len(st.shards)}/5", f"{st.credits:,} credits", f"{len(st.landed_planets)} worlds walked",
                     f"Played {fmt_time(st.play_time)}" + (f"  ·  NG+{st.ng_plus}" if st.ng_plus else ""),
@@ -581,7 +830,9 @@ class SlotScene(Scene):
             for j, line in enumerate(rows):
                 text(surf, line, (r.x + 18, r.y + 82 + j * 26), 14, (200, 212, 232))
             if self.mode == "new":
-                text(surf, "will be overwritten", (r.centerx, r.bottom - 16), 12, config.UI_WARN, anchor="midbottom")
+                text(surf, "will be overwritten", (r.right - 18, r.y + 16), 12, config.UI_WARN, anchor="topright")
+            elif self.mode == "host":
+                text(surf, "host this world", (r.right - 18, r.y + 16), 12, config.UI_GOOD, anchor="topright")
         text(surf, "Left/Right choose  ·  Enter select  ·  Esc back", (config.SCREEN_W // 2, 570), 13,
              (140, 150, 180), anchor="midtop")
 
@@ -676,20 +927,26 @@ class SettingsScene(Scene):
     def rows(self):
         s = self.game.settings
         shake = min(self.SHAKE, key=lambda x: abs(x[0] - s.shake))[1]
-        return [
+        rows = [
             ("Master volume", "slider", "master"),
             ("Music", "slider", "music"),
             ("Sound effects", "slider", "sfx"),
             ("Screen shake", shake, "shake"),
-            ("Fullscreen", "On" if s.fullscreen else "Off", "fullscreen"),
-            ("Control hints", "On" if s.show_hints else "Off", "show_hints"),
-            ("Show FPS", "On" if s.show_fps else "Off", "show_fps"),
-            ("Colour-blind signals", "On" if s.colorblind else "Off", "colorblind"),
-            ("Touch controls", "On" if s.touch_controls else "Off", "touch_controls"),
-            ("Rebind controls...", "", "keys"),
-            ("Controls reference", "", "ref"),
-            ("Back", "", "back"),
         ]
+        if config.IS_ANDROID:                      # a phone: no window, no keyboard
+            rows += [("Show FPS", "On" if s.show_fps else "Off", "show_fps"),
+                     ("Colour-blind signals", "On" if s.colorblind else "Off", "colorblind"),
+                     ("Touch controls...", "", "touch")]
+        else:
+            rows += [("Fullscreen", "On" if s.fullscreen else "Off", "fullscreen"),
+                     ("Control hints", "On" if s.show_hints else "Off", "show_hints"),
+                     ("Show FPS", "On" if s.show_fps else "Off", "show_fps"),
+                     ("Colour-blind signals", "On" if s.colorblind else "Off", "colorblind"),
+                     ("Touch controls", "On" if s.touch_controls else "Off", "touch_controls")]
+            if s.touch_controls:
+                rows.append(("Touch controls...", "", "touch"))
+            rows += [("Rebind controls...", "", "keys"), ("Controls reference", "", "ref")]
+        return rows + [("Back", "", "back")]
 
     def _change(self, key: str, d: int) -> None:
         s = self.game.settings
@@ -706,6 +963,9 @@ class SettingsScene(Scene):
         elif key == "keys":
             self.game.scenes.push(KeybindScene(self.game))
             return
+        elif key == "touch":
+            self.game.scenes.push(TouchSettingsScene(self.game))
+            return
         elif key == "ref":
             self.game.scenes.push(ControlsScene(self.game))
             return
@@ -721,7 +981,9 @@ class SettingsScene(Scene):
 
     def _rects(self):
         r = self._frame()
-        return [pygame.Rect(r.x + 30, r.y + 62 + i * 40, r.w - 60, 34) for i in range(len(self.rows()))]
+        n = len(self.rows())
+        pitch = min(54, (r.h - 100) // n)                  # roomier rows when there are fewer (phones)
+        return [pygame.Rect(r.x + 30, r.y + 62 + i * pitch, r.w - 60, pitch - 6) for i in range(n)]
 
     def _frame(self):
         return pygame.Rect((config.SCREEN_W - 620) // 2, 42, 620, 636)
@@ -768,7 +1030,7 @@ class SettingsScene(Scene):
             sel = i == self.index
             panel(surf, r, color=(24, 44, 76, 230) if sel else (10, 18, 32, 200),
                   border=GOLD if sel else (50, 70, 100), radius=6, corners=sel)
-            if key in ("back", "keys", "ref"):
+            if key in ("back", "keys", "ref", "touch"):
                 text(surf, label, r.center, 17, (255, 235, 190) if sel else (210, 220, 240), bold=sel, anchor="center")
                 continue
             text(surf, label, (r.x + 16, r.centery), 17, (255, 235, 190) if sel else (210, 220, 240), bold=sel,
@@ -780,8 +1042,106 @@ class SettingsScene(Scene):
             else:
                 text(surf, f"<  {val}  >" if sel else val, (r.right - 20, r.centery), 17,
                      CYAN if sel else (190, 205, 230), bold=True, anchor="midright")
-        text(surf, "Up/Down choose  ·  Left/Right change  ·  Esc back", (f.centerx, f.bottom - 18), 13,
-             (140, 150, 180), anchor="midbottom")
+        hint = "tap a row to change it" if self.game.touch.active else "Up/Down choose  ·  Left/Right change  ·  Esc back"
+        text(surf, hint, (f.centerx, f.bottom - 18), 13, (140, 150, 180), anchor="midbottom")
+
+
+class TouchSettingsScene(Scene):
+    """Phone controls: button size and opacity, left-handed layout, stick, steering, haptics."""
+    is_overlay = True
+    menu = True
+
+    OPTIONS = [
+        ("touch_size", "Button size", [(0.85, "Small"), (1.0, "Medium"), (1.15, "Large")],
+         "How big the on-screen buttons are."),
+        ("touch_opacity", "Button opacity", [(0.4, "Low"), (0.6, "Medium"), (0.8, "High")],
+         "How solid the buttons look when you're not pressing them."),
+        ("touch_left_handed", "Layout", [(False, "Right-handed"), (True, "Left-handed")],
+         "Left-handed puts the buttons on the left and the stick on the right."),
+        ("touch_float_stick", "Stick", [(True, "Floating"), (False, "Fixed")],
+         "Floating: the stick appears wherever your thumb lands. Fixed: always in the corner."),
+        ("touch_steer", "Space steering", [("direction", "Point to fly"), ("classic", "Classic")],
+         "Point to fly: the ship turns where you point and thrusts. Classic: left/right turn, up thrusts."),
+        ("haptics", "Vibration", [(True, "On"), (False, "Off")],
+         "Short vibrations when you press buttons and take hits."),
+    ]
+
+    def __init__(self, game):
+        super().__init__(game)
+        self.index = 0
+        self.frame = pygame.Rect((config.SCREEN_W - 660) // 2, 80, 660, 560)
+
+    def _rows(self):
+        return [o[0] for o in self.OPTIONS] + ["back"]
+
+    def _rects(self):
+        f = self.frame
+        return [pygame.Rect(f.x + 30, f.y + 70 + i * 60, f.w - 60, 52) for i in range(len(self._rows()))]
+
+    def _label(self, key) -> str:
+        opt = next(o for o in self.OPTIONS if o[0] == key)
+        cur = getattr(self.game.settings, key)
+        return min(opt[2], key=lambda c: abs(c[0] - cur) if isinstance(cur, float) else (c[0] != cur))[1]
+
+    def _cycle(self, key, d=1) -> None:
+        opt = next(o for o in self.OPTIONS if o[0] == key)
+        vals = [c[0] for c in opt[2]]
+        cur = getattr(self.game.settings, key)
+        i = min(range(len(vals)), key=lambda k: abs(vals[k] - cur) if isinstance(cur, float) else (vals[k] != cur))
+        setattr(self.game.settings, key, vals[(i + d) % len(vals)])
+        self.game.apply_settings()
+        self.game.audio.play("ui", 0.6)
+        if key == "haptics" and self.game.settings.haptics:
+            self.game.haptic(25)
+
+    def _close(self):
+        self.game.settings.save()
+        self.game.scenes.pop()
+
+    def handle_event(self, e) -> None:
+        rows = self._rows()
+        if e.type == pygame.KEYDOWN:
+            if e.key == pygame.K_ESCAPE:
+                self._close()
+            elif e.key in (pygame.K_UP, pygame.K_w):
+                self.index = (self.index - 1) % len(rows)
+            elif e.key in (pygame.K_DOWN, pygame.K_s):
+                self.index = (self.index + 1) % len(rows)
+            elif e.key in (pygame.K_LEFT, pygame.K_RIGHT, pygame.K_a, pygame.K_d, pygame.K_RETURN, pygame.K_SPACE):
+                if rows[self.index] == "back":
+                    self._close()
+                else:
+                    self._cycle(rows[self.index], -1 if e.key in (pygame.K_LEFT, pygame.K_a) else 1)
+        elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
+            for i, r in enumerate(self._rects()):
+                if r.collidepoint(e.pos):
+                    self.index = i
+                    if rows[i] == "back":
+                        self._close()
+                    else:
+                        self._cycle(rows[i])
+
+    def draw(self, surf) -> None:
+        veil(surf, 215)
+        f = self.frame
+        panel(surf, f, color=(8, 14, 30, 245), border=GOLD)
+        text(surf, "TOUCH CONTROLS", (f.centerx, f.y + 20), 26, GOLD, bold=True, anchor="midtop")
+        rows = self._rows()
+        for i, (key, r) in enumerate(zip(rows, self._rects())):
+            sel = i == self.index
+            panel(surf, r, color=(24, 44, 76, 235) if sel else (10, 18, 36, 220),
+                  border=GOLD if sel else (60, 80, 120), radius=6, corners=False)
+            if key == "back":
+                text(surf, "Done", r.center, 18, (255, 235, 190), bold=True, anchor="center")
+                continue
+            label = next(o[1] for o in self.OPTIONS if o[0] == key)
+            text(surf, label, (r.x + 18, r.centery), 18, (255, 235, 190) if sel else (210, 220, 240), anchor="midleft")
+            text(surf, f"<  {self._label(key)}  >", (r.right - 18, r.centery), 18, CYAN, bold=True,
+                 anchor="midright")
+        if rows[self.index] != "back":
+            desc = next(o[3] for o in self.OPTIONS if o[0] == rows[self.index])
+            for k, ln in enumerate(wrap(desc, 14, f.w - 60)[:2]):
+                text(surf, ln, (f.centerx, f.bottom - 52 + k * 20), 14, (190, 205, 230), anchor="midtop")
 
 
 # -----------------------------------------------------------------------------
@@ -843,6 +1203,8 @@ class PauseScene(Scene):
             items.append(("Save game", self._save))
         if game.net is not None:
             items.append(("Disconnect", self._disconnect))
+        if game.state is not None and (game.net is None or game.net.is_host):
+            items.append(("World settings", self._world_settings))
         items += [("Settings", self._settings), ("Save & quit to title", self._title)]
         self.menu = Menu(items, 250, game)
 
@@ -862,6 +1224,10 @@ class PauseScene(Scene):
 
     def _help(self):
         self.game.scenes.push(ControlsScene(self.game))
+
+    def _world_settings(self):
+        st = self.game.state
+        self.game.scenes.push(WorldSettingsScene(self.game, st.world, creating=False, title=st.display_name))
 
     def _disconnect(self):
         self.game.stop_multiplayer()
@@ -906,9 +1272,10 @@ class HostScene(Scene):
     is_overlay = True
     menu = True
 
-    def __init__(self, game):
+    def __init__(self, game, slot: int | None = None):
         super().__init__(game)
         import os
+        self.slot = slot
         self.started = False
         self.mode = ""
         self.ip = ""
@@ -921,9 +1288,20 @@ class HostScene(Scene):
             ("Host LAN / Direct IP", self._start_lan),
             ("Host Room Code (Relay)", self._start_relay),
             ("Edit Relay Server", self._toggle_relay_edit),
+            ("World settings", self._world_settings),
             ("Back", self._back),
         ], 410, game, 420)
         self.menu.ROW = 44
+
+    def _world_settings(self):
+        if self.game.state is not None:
+            self.game.scenes.push(WorldSettingsScene(self.game, self.game.state.world, creating=False,
+                                                     title=self.game.state.display_name))
+
+    def _started_menu(self):
+        self.menu = Menu([("Continue to game", self._play), ("World settings", self._world_settings),
+                          ("Back", self._back)], 420, self.game, 400)
+        self.menu.ROW = 48
 
     @staticmethod
     def _parse_addr(addr: str, default_port: int = 50557) -> tuple[str, int]:
@@ -937,14 +1315,15 @@ class HostScene(Scene):
         if self.started:
             return
         try:
+            from ..core import android
             from ..net import local_ip
-            self.port = self.game.host_multiplayer()
+            android.multicast(True)              # answer LAN discovery probes on Android
+            self.port = self.game.host_multiplayer(name=self._host_name())
             self.ip = local_ip()
             self.mode = "lan"
             self.started = True
             self.error = ""
-            self.menu = Menu([("Continue to game", self._play), ("Back", self._back)], 420, self.game, 400)
-            self.menu.ROW = 48
+            self._started_menu()
         except Exception as exc:
             self.error = str(exc)[:60]
 
@@ -953,22 +1332,29 @@ class HostScene(Scene):
             return
         try:
             rh, rp = self._parse_addr(self.relay_addr)
-            self.room_code = self.game.host_relay(rh, rp)
+            self.room_code = self.game.host_relay(rh, rp, name=self._host_name())
             self.mode = "relay"
             self.started = True
             self.error = ""
-            self.menu = Menu([("Continue to game", self._play), ("Back", self._back)], 420, self.game, 400)
-            self.menu.ROW = 48
+            self._started_menu()
         except Exception as exc:
             self.error = str(exc)[:60]
 
+    def _host_name(self) -> str:
+        return (getattr(self.game.settings, "player_name", "") or "Voyager")[:16]
+
     def _toggle_relay_edit(self):
         self.editing_relay = not self.editing_relay
+        _keyboard(self.editing_relay)
+
+    def on_exit(self) -> None:
+        _keyboard(False)                 # (the LAN lock stays while hosting; stop_multiplayer drops it)
 
     def _play(self):
         if not self.game.state:
-            self.game.new_game(switch_scene=False)
-        self.game.scenes.switch(self.game.space)
+            self.error = "Choose a world first"
+            return
+        self.game.enter_world()
 
     def _back(self):
         if self.started:
@@ -985,23 +1371,26 @@ class HostScene(Scene):
                 return
             if self.editing_relay:
                 if e.key == pygame.K_RETURN:
-                    self.editing_relay = False
+                    self._toggle_relay_edit()
                 elif e.key == pygame.K_BACKSPACE:
                     self.relay_addr = self.relay_addr[:-1]
-                elif e.unicode and len(e.unicode) == 1 and len(self.relay_addr) < 32:
-                    self.relay_addr += e.unicode
                 return
+        if e.type == pygame.TEXTINPUT and self.editing_relay:
+            self.relay_addr = (self.relay_addr + "".join(c for c in e.text if c.isprintable()))[:32]
+            return
         self.menu.handle(e)
 
     def update(self, dt) -> None:
-        self.menu.update(dt)
-        if self.started and self.game.net:
-            self.game.net.update(dt)
+        self.menu.update(dt)          # Game.step already pumps the network every frame
 
     def draw(self, surf) -> None:
         veil(surf, 220)
         cx = config.SCREEN_W // 2
-        text(surf, "HOST CO-OP", (cx, 150), 36, GOLD, bold=True, anchor="center")
+        text(surf, "HOST CO-OP", (cx, 128), 36, GOLD, bold=True, anchor="center")
+        st = self.game.state
+        if st is not None:
+            where = f"World: {st.display_name}" + (f"  ·  Slot {self.slot + 1}" if self.slot is not None else "")
+            text(surf, where, (cx, 166), 16, (255, 235, 190), anchor="center")
         if self.error:
             text(surf, f"Error: {self.error}", (cx, 200), 17, config.UI_DANGER, anchor="center")
         elif self.started and self.mode == "relay":
@@ -1029,7 +1418,8 @@ class HostScene(Scene):
             blink = "_" if self.editing_relay and int(pygame.time.get_ticks() / 500) % 2 == 0 else ""
             text(surf, f"Relay: {self.relay_addr}{blink}", (cx, 245), 16, col, anchor="center")
             if self.editing_relay:
-                text(surf, "Type host:port and press Enter", (cx, 272), 13, CYAN, anchor="center")
+                text(surf, "type host:port, then press Done" if self.game.touch.active else "Type host:port and press Enter",
+                     (cx, 272), 13, CYAN, anchor="center")
         self.menu.draw(surf)
 
 
@@ -1043,11 +1433,35 @@ class JoinScene(Scene):
         import os
         self.target = ""        # Host IP:Port OR 6-char Room Code
         self.relay_addr = os.environ.get("STELLAR_RELAY", "127.0.0.1:50557")
-        self.name = "Voyager"
-        self.editing = "target"  # target, relay, or name
+        self.name = getattr(game.settings, "player_name", "") or "Voyager"
+        self.editing = None if config.IS_ANDROID else "target"   # target, relay, name (None: the menu)
         self.error = ""
         self.lan_hosts: list[dict] = []
+        from ..core import android
+        android.multicast(True)              # Android drops LAN broadcasts without this
         self._scan_lan()
+
+    FIELDS = ("target", "relay", "name")
+    LIMITS = {"target": 28, "relay": 32, "name": 16}
+
+    def _field_rects(self) -> dict[str, pygame.Rect]:
+        cx = config.SCREEN_W // 2
+        touch = self.game.touch.active
+        pitch, h = (58, 44) if touch else (44, 28)
+        return {fid: pygame.Rect(cx - 130, 225 + i * pitch - h // 2, 300, h) for i, fid in enumerate(self.FIELDS)}
+
+    def _focus(self, fid) -> None:
+        self.editing = fid
+        _keyboard(fid is not None, self._field_rects()[fid] if fid else None)
+
+    def on_exit(self) -> None:
+        _keyboard(False)
+        from ..core import android
+        android.multicast(False)
+
+    def _remember_name(self) -> None:
+        self.game.settings.player_name = self.name or "Voyager"
+        self.game.settings.save()
 
     def _scan_lan(self) -> None:
         from ..net import discover_lan
@@ -1065,6 +1479,7 @@ class JoinScene(Scene):
         self.menu.ROW = 42
 
     def _connect_lan(self, h: dict) -> None:
+        self._remember_name()
         try:
             self.game.join_multiplayer(h["ip"], port=int(h["port"]), name=self.name or "Voyager")
             self.game.scenes.pop()
@@ -1073,6 +1488,8 @@ class JoinScene(Scene):
             self.game.stop_multiplayer()
 
     def _connect(self):
+        self._remember_name()
+        _keyboard(False)
         try:
             raw = self.target.strip()
             if not raw:
@@ -1097,33 +1514,51 @@ class JoinScene(Scene):
     def _back(self):
         self.game.scenes.pop()
 
+    def _value(self, fid) -> str:
+        return {"target": self.target, "relay": self.relay_addr, "name": self.name}[fid]
+
+    def _set(self, fid, val) -> None:
+        if fid == "target":
+            self.target = val
+        elif fid == "relay":
+            self.relay_addr = val
+        else:
+            self.name = val
+
     def handle_event(self, e) -> None:
+        if e.type == pygame.TEXTINPUT and self.editing:
+            cur = self._value(self.editing)
+            add = "".join(ch for ch in e.text if ch.isprintable())
+            self._set(self.editing, (cur + add)[:self.LIMITS[self.editing]])
+            self.game.audio.play("ui", 0.2)
+            return
         if e.type == pygame.KEYDOWN:
             if e.key == pygame.K_ESCAPE:
-                self._back()
+                if self.editing and config.IS_ANDROID:
+                    self._focus(None)               # Back first closes the keyboard
+                else:
+                    self._back()
                 return
             if e.key == pygame.K_TAB:
-                fields = ["target", "relay", "name"]
-                self.editing = fields[(fields.index(self.editing) + 1) % len(fields)]
+                order = list(self.FIELDS)
+                self._focus(order[(order.index(self.editing) + 1) % 3] if self.editing in order else order[0])
                 self.game.audio.play("ui", 0.3)
                 return
-            if e.key == pygame.K_BACKSPACE:
-                if self.editing == "target":
-                    self.target = self.target[:-1]
-                elif self.editing == "relay":
-                    self.relay_addr = self.relay_addr[:-1]
-                else:
-                    self.name = self.name[:-1]
+            if e.key == pygame.K_BACKSPACE and self.editing:
+                self._set(self.editing, self._value(self.editing)[:-1])
                 return
-            if e.unicode and len(e.unicode) == 1 and e.key != pygame.K_RETURN:
-                if self.editing == "target" and len(self.target) < 28:
-                    self.target += e.unicode
-                elif self.editing == "relay" and len(self.relay_addr) < 32:
-                    self.relay_addr += e.unicode
-                elif self.editing == "name" and len(self.name) < 16:
-                    self.name += e.unicode
-                self.game.audio.play("ui", 0.2)
+            if self.editing and e.key == pygame.K_RETURN and config.IS_ANDROID:
+                self._focus(None)                   # the phone keyboard's Done key
                 return
+            if self.editing and e.unicode and e.unicode.isprintable() and e.key != pygame.K_RETURN:
+                return                              # typed letters arrive as TEXTINPUT; never drive the menu
+        if e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
+            for fid, r in self._field_rects().items():
+                if r.inflate(0, 14).collidepoint(e.pos):
+                    self._focus(fid)
+                    return
+            if config.IS_ANDROID and self.editing:
+                self._focus(None)
         self.menu.handle(e)
 
     def update(self, dt) -> None:
@@ -1135,22 +1570,21 @@ class JoinScene(Scene):
         text(surf, "JOIN CO-OP", (cx, 140), 36, GOLD, bold=True, anchor="center")
         if self.error:
             text(surf, f"Error: {self.error}", (cx, 185), 16, config.UI_DANGER, anchor="center")
-        y0 = 225
-        fields = [
-            ("IP or Room Code", "target", self.target),
-            ("Relay Server", "relay", self.relay_addr),
-            ("Your Name", "name", self.name),
-        ]
-        for label, fid, val in fields:
+        rects = self._field_rects()
+        labels = {"target": "IP or Room Code", "relay": "Relay Server", "name": "Your Name"}
+        for fid in self.FIELDS:
+            r = rects[fid]
             col = (255, 255, 255) if self.editing == fid else (160, 170, 190)
             box_col = GOLD if self.editing == fid else (60, 70, 90)
-            text(surf, label, (cx - 150, y0), 16, col, anchor="midright")
+            text(surf, labels[fid], (r.x - 20, r.centery), 16, col, anchor="midright")
             blink = "_" if self.editing == fid and int(pygame.time.get_ticks() / 500) % 2 == 0 else ""
-            pygame.draw.rect(surf, box_col, (cx - 130, y0 - 14, 300, 28), 2, border_radius=4)
-            text(surf, val + blink, (cx - 120, y0), 17, (255, 255, 255), anchor="midleft")
-            y0 += 44
+            pygame.draw.rect(surf, (4, 8, 20), r, border_radius=4)
+            pygame.draw.rect(surf, box_col, r, 2, border_radius=4)
+            text(surf, self._value(fid) + blink, (r.x + 10, r.centery), 17, (255, 255, 255), anchor="midleft")
+        y0 = rects["name"].bottom + 12
         lan_info = f"{len(self.lan_hosts)} LAN game(s) found" if self.lan_hosts else "No LAN games found — use IP or Room Code"
-        text(surf, f"Tab to switch fields  ·  {lan_info}", (cx, y0 + 4), 13, CYAN, anchor="midtop")
+        how = "tap a box to type" if self.game.touch.active else "Tab to switch fields"
+        text(surf, f"{how}  ·  {lan_info}", (cx, y0), 13, CYAN, anchor="midtop")
         self.menu.draw(surf)
 
 

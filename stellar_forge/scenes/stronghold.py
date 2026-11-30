@@ -323,5 +323,6 @@ class StrongholdScene(Scene):
             text(surf, f"Seals: {self.step}/{len(self.sequence)}", (side_x, 140), 15)
             text(surf, "Remember the order!" if self.revealed_once else "Read the terminal first",
                  (side_x, 164), 14, (190, 200, 230))
-        text(surf, "WASD/arrows move   E read glyphs   H heal   Q leave", (config.SCREEN_W // 2, config.SCREEN_H - 6), 12,
-             (140, 140, 170), anchor="midbottom")
+        if not self.game.touch.active:
+            text(surf, "WASD/arrows move   E read glyphs   H heal   Q leave",
+                 (config.SCREEN_W // 2, config.SCREEN_H - 6), 12, (140, 140, 170), anchor="midbottom")

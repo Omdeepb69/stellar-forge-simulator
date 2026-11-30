@@ -45,6 +45,7 @@ class Row:
 class StationScene(Scene):
     is_overlay = True
     menu = True
+    touch_back = False          # "Undock" is right there in the list
 
     def __init__(self, game, station):
         super().__init__(game)

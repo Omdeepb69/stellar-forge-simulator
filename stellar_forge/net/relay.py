@@ -11,7 +11,7 @@ import random
 import socket
 import threading
 
-from .protocol import PLAYER_COLORS, recv_msg, send_msg
+from .protocol import PLAYER_COLORS, recv_handshake, recv_msg, send_msg
 
 RELAY_PORT = 50557
 _ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
@@ -209,9 +209,11 @@ class RelayHost:
 
     is_host = True
 
-    def __init__(self, relay_host: str, relay_port: int = RELAY_PORT, host_name: str = "Voyager-1"):
+    def __init__(self, relay_host: str, relay_port: int = RELAY_PORT, host_name: str = "Voyager-1",
+                 max_players: int = 4):
         self.pid = 0
         self.name = host_name
+        self.max_players = max_players
         self.relay_host = relay_host
         self.relay_port = relay_port
         self.room_code = ""
@@ -309,6 +311,12 @@ class RelayHost:
                     cid = int(frame["cid"])
                     msg = frame.get("msg") or {}
                     if msg.get("t") == "hello":
+                        with self._lock:
+                            count = 1 + sum(1 for p in self._peers.values() if p.get("welcomed"))
+                        if count >= self.max_players:
+                            self._enqueue({"t": "relay_to", "cid": cid,
+                                           "msg": {"t": "reject", "reason": "World is full"}})
+                            continue
                         name = str(msg.get("name") or f"Voyager-{cid + 1}")[:18]
                         col = PLAYER_COLORS[cid % len(PLAYER_COLORS)]
                         with self._lock:
@@ -367,7 +375,7 @@ class RelayClient:
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         send_msg(sock, {"t": "relay_join", "code": self.code})
         send_msg(sock, {"t": "hello", "name": self.name})
-        resp = recv_msg(sock)
+        resp = recv_handshake(sock)
         if not resp or resp.get("t") == "reject":
             reason = (resp or {}).get("reason", "Connection rejected")
             sock.close()

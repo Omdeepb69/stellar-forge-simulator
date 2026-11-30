@@ -313,14 +313,22 @@ class SurfaceScene(Scene):
                         self.game.toasts.add("Ouch!", (255, 150, 120), 1.0)
 
     def _update_creatures(self, dt) -> None:
+        from ..systems import world_settings
         p = self.pilot
+        world = self.game.state.world
         c0 = self.terrain.chunk_of(p.x)
         for chunk in range(c0 - 2, c0 + 3):
             for uid, x, kind in self.terrain.creatures(chunk):
-                if uid not in self.creatures and uid not in self.killed:
-                    self.creatures[uid] = Creature(self.game, uid, x, kind, self.terrain.height,
-                                                   self.biome.creature_tint, self.danger,
-                                                   sprites=self.biome.creature_sprites)
+                if not world_settings.keep_creature(world, uid):
+                    continue
+                spawns = [(uid, x)]
+                if world_settings.extra_creature(world, uid):
+                    spawns.append((uid + "+", x + 90))
+                for cid, cx in spawns:
+                    if cid not in self.creatures and cid not in self.killed:
+                        self.creatures[cid] = Creature(self.game, cid, cx, kind, self.terrain.height,
+                                                       self.biome.creature_tint, self.danger,
+                                                       sprites=self.biome.creature_sprites)
         sword = p.sword_rect()
         for uid, c in list(self.creatures.items()):
             if abs(c.x - p.x) > config.TERRAIN_CHUNK * 3:

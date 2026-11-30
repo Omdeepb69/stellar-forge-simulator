@@ -21,6 +21,14 @@ class Settings:
     bindings: dict = field(default_factory=dict)   # action -> pygame key code
     last_slot: int = 0
     camera: int = 1             # space camera distance: 0 close, 1 medium, 2 far
+    # --- touch screens (phones) ---
+    touch_size: float = 1.0          # button size multiplier (0.8 - 1.3)
+    touch_opacity: float = 0.6       # how solid idle buttons look
+    touch_left_handed: bool = False  # buttons on the left, stick on the right
+    touch_float_stick: bool = True   # the stick appears where your thumb lands
+    touch_steer: str = "direction"   # space: "direction" (point where to go) or "classic" (rotate + thrust)
+    haptics: bool = True             # short vibrations on presses and hits
+    player_name: str = "Voyager"     # shown to co-op friends (host and guest)
 
     @classmethod
     def load(cls, path=None) -> "Settings":

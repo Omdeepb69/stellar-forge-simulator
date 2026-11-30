@@ -10,6 +10,7 @@ from pygame.math import Vector2
 
 from .. import config
 from ..core.assets import rot as _rot
+from ..core.camera import world_scale
 from ..systems.items import SHIPS
 from ..ui import hud
 from ..ui.text import text
@@ -381,7 +382,7 @@ class NetSync:
             if cam.visible(pos, 80, 0):
                 sx, sy = cam.to_screen(pos)
                 info = SHIPS.get(peer.ship, SHIPS["scout"])
-                scale = (1.3 if cam.zoom > 0.45 else 1.0) * info.get("scale", 1.0)
+                scale = world_scale(cam, 2)          # the same size their ship is on their own screen
                 if peer.thrusting:
                     fwd = Vector2(math.sin(math.radians(peer.rangle)), -math.cos(math.radians(peer.rangle)))
                     tail = pos - fwd * (22 * info.get("scale", 1.0))

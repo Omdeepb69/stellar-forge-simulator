@@ -10,6 +10,7 @@ from pygame.math import Vector2
 from .. import config
 from .projectiles import Bullet
 from ..core.assets import rot as _rot
+from ..core.camera import world_scale
 
 
 class Raider:
@@ -106,7 +107,7 @@ class Raider:
         sx, sy = cam.to_screen(self.pos)
         if not (-80 < sx < cam.w + 80 and -80 < sy < cam.h + 80):
             return
-        scale = (2 if self.elite else 1.5) if cam.zoom > 0.45 else 1
+        scale = world_scale(cam, 2 if self.elite else 1.5)
         img = _rot(self.sprite, -self.angle, scale)
         if self.hit_flash > 0:
             img = img.copy()
@@ -299,7 +300,7 @@ class Dreadnought:
         sx, sy = cam.to_screen(self.pos)
         if not (-200 < sx < cam.w + 200 and -200 < sy < cam.h + 200):
             return
-        scale = 2 if cam.zoom > 0.45 else 1
+        scale = world_scale(cam, 2)
         ang = int(self.angle) // 3 * 3
         key = (ang, scale)
         img = self._rot_cache.get(key)

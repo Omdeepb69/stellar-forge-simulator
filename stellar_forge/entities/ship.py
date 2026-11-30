@@ -10,6 +10,7 @@ from pygame.math import Vector2
 from .. import config
 from .projectiles import Bullet, Missile
 from ..core.assets import rot as _rot
+from ..core.camera import world_scale
 
 
 class Controls:
@@ -85,7 +86,9 @@ class PlayerShip:
         if ctl.thrust and has_fuel:
             mult = config.SHIP_BOOST_MULT if ctl.boost else 1.0
             acc += self.forward * st.thrust * mult
-            burn = config.SHIP_FUEL_BURN * (config.SHIP_BOOST_BURN if ctl.boost else 1.0)
+            from ..systems import world_settings
+            burn = (config.SHIP_FUEL_BURN * (config.SHIP_BOOST_BURN if ctl.boost else 1.0)
+                    * world_settings.value(st.world, "fuel"))
             st.fuel = max(0.0, st.fuel - burn * dt)
             self.thrusting, self.boosting = True, ctl.boost
             self._exhaust(particles, ctl.boost)
@@ -181,7 +184,7 @@ class PlayerShip:
     # ------------------------------------------------------------------
     def draw(self, surf, cam, clock) -> None:
         sx, sy = cam.to_screen(self.pos)
-        scale = max(0.25, 2 * cam.zoom)               # true world scale in every camera view
+        scale = world_scale(cam, 2)                   # true world scale in every camera view
         if self.thrusting:
             self._flame_t += 1
             img = self.sprite_thrust[int(self._flame_t / 3) % 3]

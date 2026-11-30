@@ -253,7 +253,8 @@ class BossScene(Scene):
                     p.vx = (1 if d >= 0 else -1) * 700
                     p.vy = -500
                     st.pilot_hp = max(1, st.pilot_hp - 20)
-            if self.victory_t > CRITICAL + 6 or (self.victory_t > CRITICAL + 2 and keys[pygame.K_RETURN]
+            go = keys[pygame.K_RETURN] or (self.game.touch.active and keys[pygame.K_SPACE])
+            if self.victory_t > CRITICAL + 6 or (self.victory_t > CRITICAL + 2 and go
                                                    and not self.game.dialogue.active):
                 self.victory_t = -99
                 st.earn(2000 * (1 + st.ng_plus))
@@ -539,13 +540,16 @@ class BossScene(Scene):
         self.floaters.draw(surf, lambda pt: (pt[0] - ox, pt[1] - oy))
 
         hud.pilot_status(surf, self.game, self.pilot.jet / max(0.01, self.game.state.jetpack_capacity))
+        top = hud.TOUCH["top"] if hud.TOUCH_UI else 0      # below the phone's top buttons
         if self.phase >= 2 and self.victory_t < 0:
             w = 520
-            panel(surf, ((config.SCREEN_W - w) // 2 - 10, 14, w + 20, 44), border=(255, 90, 90))
-            text(surf, "THE WARLORD", (config.SCREEN_W // 2, 20), 14, (255, 140, 140), bold=True, anchor="midtop")
-            bar(surf, ((config.SCREEN_W - w) // 2, 36, w, 16), self.boss_hp / self.boss_max, (220, 50, 60))
+            panel(surf, ((config.SCREEN_W - w) // 2 - 10, 14 + top, w + 20, 44), border=(255, 90, 90))
+            text(surf, "THE WARLORD", (config.SCREEN_W // 2, 20 + top), 14, (255, 140, 140), bold=True,
+                 anchor="midtop")
+            bar(surf, ((config.SCREEN_W - w) // 2, 36 + top, w, 16), self.boss_hp / self.boss_max, (220, 50, 60))
+            hud.LAYOUT["center_top"] = 14 + top + 44 + 8        # phase banners go under the health bar
         elif self.phase == 1:
-            text(surf, f"Minions: {len(self.minions)}", (config.SCREEN_W // 2, 24), 20, (255, 200, 200),
+            text(surf, f"Minions: {len(self.minions)}", (config.SCREEN_W // 2, 24 + top), 20, (255, 200, 200),
                  bold=True, anchor="midtop")
         if 0 <= self.victory_t < CRITICAL:                     # the countdown: get clear!
             left = CRITICAL - self.victory_t
@@ -559,10 +563,12 @@ class BossScene(Scene):
             text(surf, "VICTORY", (config.SCREEN_W // 2, 260), 64, tuple(int(c * k) for c in (255, 230, 150)),
                  bold=True, anchor="center")
             if self.victory_t > CRITICAL + 2:
-                text(surf, "+2000 credits  ·  press Enter", (config.SCREEN_W // 2, 320), 18, (220, 220, 255),
+                go = "press STRIKE" if self.game.touch.active else "press Enter"
+                text(surf, f"+2000 credits  ·  {go}", (config.SCREEN_W // 2, 320), 18, (220, 220, 255),
                      anchor="center")
-        text(surf, "A/D move  W jump/jetpack  SPACE sword (reflects orbs!)  F blaster  H heal",
-             (config.SCREEN_W // 2, config.SCREEN_H - 6), 12, (160, 150, 190), anchor="midbottom")
+        if not self.game.touch.active:
+            text(surf, "A/D move  W jump/jetpack  SPACE sword (reflects orbs!)  F blaster  H heal",
+                 (config.SCREEN_W // 2, config.SCREEN_H - 6), 12, (160, 150, 190), anchor="midbottom")
 
     def _draw_impact_fx(self, surf) -> None:
         """The Warlord's landing: floor cracks, a ground flash, and two waves of fire racing outwards."""

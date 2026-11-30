@@ -59,7 +59,22 @@ class WarpScene(Scene):
         self.targets = [pid for pid in beacons(st) if pid != exclude]
         self.index = 0
 
+    def _row_rects(self) -> list[pygame.Rect]:
+        r = pygame.Rect((config.SCREEN_W - 560) // 2, 150, 560, 120 + max(1, len(self.targets)) * 50)
+        return [pygame.Rect(r.x + 24, r.y + 64 + i * 50, r.w - 48, 42) for i in range(len(self.targets))]
+
     def handle_event(self, e) -> None:
+        if e.type == pygame.MOUSEMOTION:
+            for i, rr in enumerate(self._row_rects()):
+                if rr.collidepoint(e.pos):
+                    self.index = i
+            return
+        if e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
+            for i, rr in enumerate(self._row_rects()):
+                if rr.collidepoint(e.pos):                      # a tap jumps there
+                    self.index = i
+                    self.handle_event(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_RETURN, mod=0, unicode=""))
+            return
         if e.type != pygame.KEYDOWN:
             return
         if e.key == pygame.K_ESCAPE or not self.targets:
@@ -98,7 +113,8 @@ class WarpScene(Scene):
             text(surf, f"{o.get('name', pid)}  ({o.get('biome', '?')})", (rr.x + 14, rr.centery), 17,
                  (255, 235, 190) if sel else (210, 220, 240), bold=sel, anchor="midleft")
             text(surf, f"{WARP_FUEL} fuel", (rr.right - 14, rr.centery), 15, (255, 210, 90), anchor="midright")
-        text(surf, "Enter jump  ·  Esc cancel", (r.centerx, r.bottom - 12), 12, (140, 150, 180), anchor="midbottom")
+        text(surf, "tap a beacon to jump" if self.game.touch.active else "Enter jump  ·  Esc cancel",
+             (r.centerx, r.bottom - 12), 12, (140, 150, 180), anchor="midbottom")
 
 
 class OutpostScene(Scene):
@@ -194,8 +210,24 @@ class OutpostScene(Scene):
         self.game.save()
         self.game.scenes.pop()
 
+    def _row_rects(self, n: int) -> list[pygame.Rect]:
+        r = pygame.Rect((config.SCREEN_W - 700) // 2, 120, 700, 150 + n * 58)
+        return [pygame.Rect(r.x + 24, r.y + 92 + i * 58, r.w - 48, 50) for i in range(n)]
+
     def handle_event(self, e) -> None:
         rows = self.rows()
+        if e.type == pygame.MOUSEMOTION:
+            for i, rr in enumerate(self._row_rects(len(rows))):
+                if rr.collidepoint(e.pos):
+                    self.index = i
+            return
+        if e.type == pygame.MOUSEBUTTONDOWN and e.button == 1:
+            for i, rr in enumerate(self._row_rects(len(rows))):
+                if rr.collidepoint(e.pos):
+                    self.index = i
+                    self.game.audio.play("ui", 0.6)
+                    rows[i][3]()
+            return
         if e.type != pygame.KEYDOWN:
             return
         if e.key in (pygame.K_ESCAPE, pygame.K_o):
@@ -238,5 +270,5 @@ class OutpostScene(Scene):
             if cost:
                 text(surf, f"{cost} cr", (rr.right - 14, rr.centery), 17,
                      config.UI_GOOD if st.credits >= cost else config.UI_DANGER, bold=True, anchor="midright")
-        text(surf, "Up/Down select  ·  Enter build  ·  Esc close", (r.centerx, r.bottom - 12), 12,
-             (130, 140, 170), anchor="midbottom")
+        text(surf, "tap to build" if self.game.touch.active else "Up/Down select  ·  Enter build  ·  Esc close",
+             (r.centerx, r.bottom - 12), 12, (130, 140, 170), anchor="midbottom")

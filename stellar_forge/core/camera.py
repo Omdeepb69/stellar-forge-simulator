@@ -8,6 +8,15 @@ from pygame.math import Vector2
 from .. import config
 
 
+def world_scale(cam, base: float) -> float:
+    """Draw scale for a space sprite whose true size is ``base`` at full zoom.
+
+    Everything in space (your ship, raiders, allies, events) scales with the
+    camera the same way, so proportions never change between Close, Medium and
+    Far. Quantised to eighths so rotation caches stay small."""
+    return max(0.25, round(base * cam.zoom * 8) / 8)
+
+
 class SpaceCamera:
     def __init__(self, w: int = config.SCREEN_W, h: int = config.SCREEN_H):
         self.w, self.h = w, h

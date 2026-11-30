@@ -170,7 +170,7 @@ class ActTwoScene(Scene):
             fl.fill((255, 240, 220))
             fl.set_alpha(int(255 * self.flash))
             surf.blit(fl, (0, 0))
-        text(surf, "Enter: skip", (config.SCREEN_W - 14, config.SCREEN_H - 10), 12, (90, 100, 130),
+        text(surf, "tap: skip" if self.game.touch.active else "Enter: skip", (config.SCREEN_W - 14, config.SCREEN_H - 10), 12, (90, 100, 130),
              anchor="bottomright")
 
 
@@ -268,7 +268,7 @@ class BellScene(Scene):
                  bold=True, anchor="center")
             text(surf, "the road to the ones who made the Forge", (config.SCREEN_W // 2, 395), 16,
                  tuple(int(c * a) for c in (170, 190, 210)), anchor="center")
-        text(surf, "Enter: skip", (config.SCREEN_W - 14, config.SCREEN_H - 10), 12, (90, 100, 130),
+        text(surf, "tap: skip" if self.game.touch.active else "Enter: skip", (config.SCREEN_W - 14, config.SCREEN_H - 10), 12, (90, 100, 130),
              anchor="bottomright")
 
 
@@ -331,5 +331,5 @@ class CaptionScene(Scene):
             if self.subtitle:
                 text(surf, self.subtitle, (config.SCREEN_W // 2, 352), 16,
                      tuple(int(c * a) for c in (170, 190, 210)), anchor="center")
-        text(surf, "Enter: next", (config.SCREEN_W - 14, config.SCREEN_H - 10), 12, (90, 100, 130),
+        text(surf, "tap: next" if self.game.touch.active else "Enter: next", (config.SCREEN_W - 14, config.SCREEN_H - 10), 12, (90, 100, 130),
              anchor="bottomright")

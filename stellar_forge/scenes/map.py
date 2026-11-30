@@ -13,6 +13,7 @@ from ..world.universe import Universe
 class MapScene(Scene):
     is_overlay = True
     menu = True
+    touch_back = False          # it draws its own Close button on phones
 
     def __init__(self, game, space):
         super().__init__(game)
@@ -23,6 +24,7 @@ class MapScene(Scene):
         self._view = None    # (origin, cell, cx, cy, area)
         self._hover_sec = None
         self._clear_btn: pygame.Rect | None = None
+        self._close_btn: pygame.Rect | None = None
         self._center_btn: pygame.Rect | None = None
 
     def _clear_waypoint(self) -> None:
@@ -54,8 +56,11 @@ class MapScene(Scene):
         elif e.type == pygame.MOUSEBUTTONDOWN and e.button in (1, 3):
             self._down = Vector2(e.pos)
         elif e.type == pygame.MOUSEBUTTONUP and e.button in (1, 3) and self._down is not None:
-            if Vector2(e.pos).distance_to(self._down) < 6:
-                if e.button == 1 and self._clear_btn and self._clear_btn.collidepoint(e.pos):
+            slop = 16 if self.game.touch.active else 6           # fingers wobble more than mice
+            if Vector2(e.pos).distance_to(self._down) < slop:
+                if e.button == 1 and self._close_btn and self._close_btn.collidepoint(e.pos):
+                    self.game.scenes.pop()
+                elif e.button == 1 and self._clear_btn and self._clear_btn.collidepoint(e.pos):
                     self._clear_waypoint()
                 elif e.button == 1 and self._center_btn and self._center_btn.collidepoint(e.pos):
                     self.pan = Vector2()
@@ -108,6 +113,14 @@ class MapScene(Scene):
 
         # Action buttons on the right side of the header bar
         rx = header.right - 10
+        touch = self.game.touch.active
+        if touch:                                   # phones: a real Close button (no keyboard Esc)
+            self._close_btn = pygame.Rect(rx - 110, header.y + 7, 110, 32)
+            th.plate(surf, self._close_btn, gold=True)
+            text(surf, "Close", self._close_btn.center, 13, (255, 225, 140), bold=True, anchor="center")
+            rx = self._close_btn.x - 10
+        else:
+            self._close_btn = None
         if self.game.state.waypoint:
             self._clear_btn = pygame.Rect(rx - 156, header.y + 7, 156, 32)
             th.plate(surf, self._clear_btn, gold=True)
@@ -118,11 +131,13 @@ class MapScene(Scene):
 
         self._center_btn = pygame.Rect(rx - 110, header.y + 7, 110, 32)
         th.plate(surf, self._center_btn)
-        text(surf, "Center [H]", self._center_btn.center, 12, (190, 215, 245), anchor="center")
+        text(surf, "Center" if touch else "Center [H]", self._center_btn.center, 12, (190, 215, 245),
+             anchor="center")
 
         hint_x = self._center_btn.x - 16
-        text(surf, "Click: waypoint · Wheel: zoom · Drag: pan · P: autopilot · Esc: close",
-             (hint_x, header.centery), 11, (150, 168, 198), anchor="midright")
+        hint = "Tap: waypoint · Pinch: zoom · Drag: pan" if touch else \
+            "Click: waypoint · Wheel: zoom · Drag: pan · P: autopilot · Esc: close"
+        text(surf, hint, (hint_x, header.centery), 11, (150, 168, 198), anchor="midright")
 
         self._galaxy(surf, pygame.Rect(30, 68, 700, 622))
         self._system(surf, pygame.Rect(748, 68, 502, 622))

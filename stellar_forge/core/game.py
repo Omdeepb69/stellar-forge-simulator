@@ -1,6 +1,7 @@
 """The Game object: owns the window, services and the scene stack."""
 from __future__ import annotations
 
+import os
 import sys
 import traceback
 
@@ -31,6 +32,10 @@ class Game:
                 pygame.mixer.pre_init(22050, -16, 2, 512)
             except Exception:
                 pass
+        if config.IS_ANDROID:
+            # let the game handle the Back button (pause / back / close keyboard) instead of
+            # Android closing the app
+            os.environ.setdefault("SDL_ANDROID_TRAP_BACK_BUTTON", "1")
         pygame.init()
         pygame.display.set_caption(config.TITLE)
         self.headless = headless
@@ -113,8 +118,27 @@ class Game:
             self.input.rebuild_bindings()
         if hasattr(self, "touch"):
             self.touch.enabled = getattr(s, "touch_controls", False) or config.IS_ANDROID
+            self.touch.calibrate()
             from ..ui import hud
             hud.TOUCH_UI = self.touch.enabled
+            hud.refresh_layout()
+
+    def _on_background(self) -> None:
+        """The phone switched apps (or a call came in): let go of every button, save, and pause.
+        Android may kill a backgrounded app, so the save matters."""
+        self.touch.reset()
+        top = self.scenes.top
+        if self.state is None or top is None or getattr(top, "menu", False) or self.scenes.transitioning:
+            return
+        if self.state.hull > 0 and self.state.pilot_hp > 0 and type(top).__name__ != "BossScene":
+            self.save()
+        from ..scenes.menus import PauseScene
+        self.scenes.push(PauseScene(self, allow_save=type(top).__name__ != "BossScene"))
+
+    def haptic(self, ms: int) -> None:
+        """A short vibration on phones (respects the Haptics setting)."""
+        if hasattr(self, "touch") and self.touch.enabled:
+            self.touch.buzz(ms)
 
     # ------------------------------------------------------------------
     # game feel
@@ -152,9 +176,14 @@ class Game:
         """Point saving/loading at a slot file."""
         config.SAVE_FILE = path
 
-    def new_game(self, seed: int | None = None, difficulty: str = "normal", switch_scene: bool = True) -> None:
+    def new_game(self, seed: int | None = None, difficulty: str = "normal", switch_scene: bool = True,
+                 name: str = "", world: dict | None = None) -> None:
+        from ..systems import world_settings
         state = GameState() if seed is None else GameState(seed=seed)
         state.difficulty = difficulty
+        state.world_name = world_settings.clean_name(name)
+        state.world = dict(world) if world else world_settings.defaults()
+        state.credits = int(world_settings.value(state.world, "start_credits"))
         self._begin(state, switch_scene=switch_scene)
         self.quests.start()
         self.save()
@@ -168,17 +197,22 @@ class Game:
         self.banner.show(f"NEW GAME+ {self.state.ng_plus}", "A new galaxy. Stronger foes. Your gear came with you.", 4.5)
         return True
 
-    def continue_game(self) -> bool:
+    def continue_game(self, switch_scene: bool = True) -> bool:
         state = GameState.load()
         if state is None:
             return False
-        self._begin(state)
-        self.toasts.add("Game loaded", config.UI_GOOD)
+        self._begin(state, switch_scene=switch_scene)
+        if switch_scene:
+            self.toasts.add("Game loaded", config.UI_GOOD)
         return True
+
+    def enter_world(self) -> None:
+        """Switch into the loaded world at its saved location (after ``_begin(..., switch_scene=False)``)."""
+        if self.state is not None:
+            self._enter_location(self.state)
 
     def _begin(self, state: GameState, switch_scene: bool = True) -> None:
         from ..scenes.space import SpaceScene
-        from ..scenes.surface import SurfaceScene
         self.events = EventBus()
         self.state = state
         bonus = state.ng_plus * config.NG_PLUS_DANGER - (0.5 if state.ending == "destroy" else 0.0)
@@ -191,24 +225,28 @@ class Game:
         saga.install(self)
         if self.quests.cid == "boss" and state.boss_defeated:
             self.quests._on_boss()          # saved during the Act II intro: resume in Act II
-        if self.quests.cid == "boss" and not state.boss_defeated:
-            from ..scenes.boss import BossScene
-            if switch_scene:
-                self.scenes.switch(BossScene(self))
-            return
         loc = state.location
-        if loc.get("kind") == "surface":
-            planet = self.universe.find_body(loc.get("planet", "0,0:0")) or self.universe.find_body("0,0:0")
-            if switch_scene:
-                self.scenes.switch(SurfaceScene(self, planet))
-        else:
+        if loc.get("kind") != "surface":
             body = self.universe.find_body(loc.get("near", "")) if loc.get("near") else None
             if body is not None:
                 self._space_scene.launch_from(body, quiet=True)
             else:
                 self._space_scene.place_ship(pygame.Vector2(loc.get("x", 0), loc.get("y", 0)))
-            if switch_scene:
-                self.scenes.switch(self._space_scene)
+        if switch_scene:
+            self._enter_location(state)
+
+    def _enter_location(self, state: GameState) -> None:
+        from ..scenes.surface import SurfaceScene
+        if self.quests.cid == "boss" and not state.boss_defeated:
+            from ..scenes.boss import BossScene
+            self.scenes.switch(BossScene(self))
+            return
+        loc = state.location
+        if loc.get("kind") == "surface":
+            planet = self.universe.find_body(loc.get("planet", "0,0:0")) or self.universe.find_body("0,0:0")
+            self.scenes.switch(SurfaceScene(self, planet))
+        else:
+            self.scenes.switch(self._space_scene)
 
     @property
     def space(self):
@@ -224,34 +262,49 @@ class Game:
             "destroyed": list(self.state.destroyed),
             "ending": self.state.ending,
             "ng_plus": self.state.ng_plus,
+            "world_name": self.state.display_name,
+            "world": dict(self.state.world),
+            "version": _game_version(),
         }
 
     def _enter_remote_galaxy(self, client, label: str) -> None:
         from ..net import NetSync
         w = client.welcome
-        ch = max(2, int(w.get("chapter", 2)))  # join in space ready to fly with host
-        st = GameState(
-            seed=int(w["seed"]),
-            chapter=ch,
-            relics=list(w.get("keys", ())),
-            shards=list(w.get("shards", ())),
-            boss_defeated=bool(w.get("boss_defeated", False)),
-            destroyed=list(w.get("destroyed", ())),
-            ending=str(w.get("ending", "")),
-            ng_plus=int(w.get("ng_plus", 0)),
-            location={"kind": "space", "near": "0,0:st"},
-        )
+        seed = int(w["seed"])
+        # A co-op guest keeps their own wallet/upgrades for this host world in a separate
+        # file, so joining never overwrites one of their three save slots.
+        path = config.SAVE_FILE.parent / f"coop_{seed}.json"
+        st = GameState.load(path) or GameState(seed=seed)
+        st.seed = seed
+        st.chapter = max(st.chapter, 2, int(w.get("chapter", 2)))   # join in space ready to fly with host
+        for k in w.get("keys", ()):
+            st.mark("relics", k)
+        for k in w.get("shards", ()):
+            st.mark("shards", k)
+        st.boss_defeated = st.boss_defeated or bool(w.get("boss_defeated", False))
+        st.destroyed = list(w.get("destroyed", ()))
+        st.ending = w.get("ending") or st.ending
+        st.ng_plus = int(w.get("ng_plus", 0))
+        st.world_name = str(w.get("world_name", ""))[:40]
+        st.world = dict(w.get("world") or {})
+        st.location = {"kind": "space", "near": "0,0:st"}
+        self.select_save(path)
         self._begin(st)
         self.net = NetSync(self, client)
-        self.toasts.add(f"Connected to {label}", config.UI_GOOD, 3.0)
+        where = st.world_name or label
+        self.toasts.add(f"Connected to {where}", config.UI_GOOD, 3.0)
+        hv = w.get("version")
+        if hv and hv != _game_version():
+            self.toasts.add(f"Host runs v{hv}, you run v{_game_version()} - expect glitches", config.UI_WARN, 5.0)
 
     def host_multiplayer(self, port: int = 50556, name: str = "Voyager-1") -> int:
         """Open the current (or a fresh) galaxy as a LAN/Direct-IP co-op host."""
         from ..net import NetHost, NetSync
         self.stop_multiplayer()
         if self.state is None:
-            self.new_game(switch_scene=False)
-        host = NetHost(host_name=name, port=port)
+            raise RuntimeError("Choose a world to host first")
+        host = NetHost(host_name=name, port=port, max_players=self._max_players())
+        host.world = self.state.display_name
         host.welcome_fn = self._welcome_payload
         bound = host.start()
         self.net = NetSync(self, host)
@@ -266,8 +319,8 @@ class Game:
         from ..net import NetSync, RelayHost, RelayServer
         self.stop_multiplayer()
         if self.state is None:
-            self.new_game(switch_scene=False)
-        host = RelayHost(relay_host, relay_port, host_name=name)
+            raise RuntimeError("Choose a world to host first")
+        host = RelayHost(relay_host, relay_port, host_name=name, max_players=self._max_players())
         host.welcome_fn = self._welcome_payload
         try:
             code = host.start()
@@ -277,11 +330,15 @@ class Game:
             srv = RelayServer("0.0.0.0", port=relay_port)
             srv.start()
             self._embedded_relay = srv
-            host = RelayHost("127.0.0.1", srv.port, host_name=name)
+            host = RelayHost("127.0.0.1", srv.port, host_name=name, max_players=self._max_players())
             host.welcome_fn = self._welcome_payload
             code = host.start()
         self.net = NetSync(self, host)
         return code
+
+    def _max_players(self) -> int:
+        from ..systems import world_settings
+        return int(world_settings.value(self.state.world if self.state else None, "max_players"))
 
     def join_multiplayer(self, host_ip: str, port: int = 50556, name: str = "Voyager") -> None:
         """Connect to a co-op host via IP:port and enter their seeded galaxy."""
@@ -300,6 +357,8 @@ class Game:
         self._enter_remote_galaxy(client, f"Room {client.code}")
 
     def stop_multiplayer(self) -> None:
+        from . import android
+        android.multicast(False)
         if self.net is not None:
             self.net.stop()
             self.net = None
@@ -381,6 +440,12 @@ class Game:
             self.toasts.add(f"Save failed: {exc}", config.UI_DANGER)
 
     def shake(self, amount: float) -> None:
+        if amount >= 4 and hasattr(self, "touch") and self.touch.active:
+            # phones feel the impact too: bigger hits buzz longer, never more than ~12 times a second
+            now = pygame.time.get_ticks()
+            if now - getattr(self, "_buzz_at", -1000) > 80:
+                self._buzz_at = now
+                self.haptic(int(min(45, 8 + amount * 1.5)))
         amount *= self.settings.shake
         top = self.scenes.top
         cam = getattr(top, "camera", None)
@@ -468,6 +533,17 @@ class Game:
             if event.type in (pygame.FINGERDOWN, pygame.FINGERUP, pygame.FINGERMOTION):
                 self.touch.handle_event(event)
                 continue
+            if event.type in (pygame.KEYDOWN, pygame.KEYUP) and event.key == getattr(pygame, "K_AC_BACK", -1):
+                event = pygame.event.Event(event.type, key=pygame.K_ESCAPE, mod=0, unicode="", scancode=0)
+            if event.type in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP, pygame.MOUSEWHEEL) \
+                    and getattr(event, "touch", False) and self.touch.active:
+                # SDL also turns every tap into a mouse click. Menus use those clicks; gameplay
+                # must not (a thumb on the stick was firing the guns), nor may a tap the
+                # overlay already used (the BACK pill) click whatever lies under it.
+                if self.touch.profile() in ("space", "foot", "room") or self.touch.eat_mouse:
+                    if event.type == pygame.MOUSEBUTTONUP:
+                        self.touch.eat_mouse = False
+                    continue
             if self._display is not None and event.type in (
                     pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP):
                 d = dict(event.dict)
@@ -489,8 +565,13 @@ class Game:
             elif event.type == pygame.KEYDOWN and event.key == pygame.K_RETURN and self.dialogue.active:
                 self.dialogue.advance()
                 continue
-            elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 and self.dialogue.active:
+            elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1 and self.dialogue.active \
+                    and not getattr(event, "touch", False):      # taps are handled by the touch overlay
                 self.dialogue.advance()
+                continue
+            elif event.type in (getattr(pygame, "APP_WILLENTERBACKGROUND", -1), getattr(pygame, "WINDOWFOCUSLOST", -2)) \
+                    and self.touch.enabled:
+                self._on_background()
                 continue
             elif event.type == pygame.KEYDOWN and event.key == pygame.K_F3:
                 self.settings.show_fps = not self.settings.show_fps
@@ -512,6 +593,11 @@ class Game:
             self.state.play_time += real_dt
             self.achievements.update(real_dt)
         self.scenes.update(dt)
+        top = self.scenes.top
+        if top is not getattr(self, "_touch_top", None):   # never carry a held button into a new scene
+            self._touch_top = top
+            self.touch.reset()
+        self.touch.update(real_dt)
         if self.net is not None:
             self.net.update(real_dt)
         self.music.play(self._music_for_stack())
@@ -519,6 +605,17 @@ class Game:
         self.dialogue.update(real_dt)
         self.toasts.update(real_dt)
         self.banner.update(real_dt)
+        from ..ui import hud
+        if hud.TOUCH_UI != self.touch.active:
+            hud.TOUCH_UI = self.touch.active
+            hud.refresh_layout()
+        if self.touch.active:
+            left, right = self.touch.reserved()
+            btns = self.touch.buttons()
+            hud.TOUCH.update(top=self.touch.top_bar_bottom(), left=left, right=right,
+                             cluster_top=int(min((b.y - b.r for b in btns), default=0)))
+        else:
+            hud.TOUCH.update(top=0, left=0, right=0, cluster_top=0)
         self.scenes.draw(self.screen)
         in_menu = bool(getattr(self.scenes.top, "menu", False))
         if not in_menu:                     # title cards never cover a menu
@@ -591,3 +688,11 @@ def main() -> None:
         if config.IS_ANDROID:
             _show_crash_screen(tb)
         sys.exit(1)
+
+
+def _game_version() -> str:
+    try:
+        from .. import __version__
+        return str(__version__)
+    except Exception:
+        return "?"

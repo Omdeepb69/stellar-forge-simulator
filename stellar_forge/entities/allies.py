@@ -9,6 +9,7 @@ from pygame.math import Vector2
 
 from .. import config
 from ..core.assets import rot as _rot
+from ..core.camera import world_scale
 from .projectiles import Bullet
 
 CORPS_BULLET = (255, 196, 90)
@@ -141,7 +142,7 @@ class CorpsShip:
         sx, sy = cam.to_screen(self.pos)
         if not (-90 < sx < cam.w + 90 and -90 < sy < cam.h + 90):
             return
-        scale = 2 if cam.zoom > 0.45 else 1
+        scale = world_scale(cam, 2)
         img = _rot(self.sprite, -self.angle, scale)
         if self.hit_flash > 0:
             img = img.copy()

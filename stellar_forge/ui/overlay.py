@@ -50,6 +50,10 @@ class Dialogue:
 
     def say(self, lines, on_done=None) -> None:
         """lines: list of (speaker, text)."""
+        touch = getattr(self.game, "touch", None)
+        if touch is not None and touch.enabled:            # phones: name the buttons, not keys
+            from .touchtext import touchify
+            lines = [(spk, touchify(msg)) for spk, msg in lines]
         self.queue.extend(lines)
         if on_done:
             self.on_done.append((len(self.queue), on_done))
@@ -96,8 +100,14 @@ class Dialogue:
         from .text import theme
         th = theme()
         spk, msg = self.queue[0]
+        from .hud import TOUCH_UI, center_gap
         w, h = 820, 128
-        rect = pygame.Rect((config.SCREEN_W - w) // 2 + 30, config.SCREEN_H - h - 18, w, h)
+        if TOUCH_UI:                             # phones: fit between the stick and the buttons
+            lo, hi = center_gap()
+            w = max(520, min(820, hi - lo - 40))
+            rect = pygame.Rect((lo + hi - w) // 2, config.SCREEN_H - h - 18, w, h)
+        else:
+            rect = pygame.Rect((config.SCREEN_W - w) // 2 + 30, config.SCREEN_H - h - 18, w, h)
         th.panel(surf, rect)
         if spk.startswith("settler:"):           # a frontier settler: their own face and name
             img, name = settler_portrait(self.game, spk)
@@ -125,6 +135,10 @@ class Toasts:
     MAX_SHOWN = 3
 
     def add(self, msg: str, color=config.UI_ACCENT, duration: float = 3.5, icon: str | None = None) -> None:
+        from .hud import TOUCH_UI
+        if TOUCH_UI:
+            from .touchtext import touchify
+            msg = touchify(msg)
         for it in self.items:                  # the same message again just stays up longer
             if it[0] == msg:
                 it[2] = max(it[2], duration)
@@ -145,9 +159,14 @@ class Toasts:
         from .text import theme
         from .hud import LAYOUT, RIGHT_W, fit
         th = theme()
+        from .hud import TOUCH_UI
         y = LAYOUT.get("right_bottom", 120) + 10          # the right column, under the location
-        shown = self.items[-(1 if in_menu else self.MAX_SHOWN):]
+        n = 1 if in_menu else (2 if TOUCH_UI else self.MAX_SHOWN)   # phones: keep clear of the buttons
+        shown = self.items[-n:]
+        from .hud import TOUCH
         for msg, color, left, icon in shown:
+            if TOUCH_UI and not in_menu and TOUCH.get("cluster_top") and y + 40 > TOUCH["cluster_top"] - 6:
+                break                                    # never under the buttons
             msg = fit(msg, RIGHT_W - 60)
             if in_menu:
                 from . import pixelfont
@@ -202,8 +221,13 @@ class Banner:
         band = CENTER_X1 - CENTER_X0
         cx = (CENTER_X0 + CENTER_X1) // 2
         title = pixelfont.render(fit(self.title, band, 3), (255, 226, 140), 3, None, (20, 12, 8))
+        from .hud import TOUCH_UI
+        sub_txt = self.sub
+        if TOUCH_UI and sub_txt:
+            from .touchtext import touchify
+            sub_txt = touchify(sub_txt)
         subs = [pixelfont.render(ln, th.c["text"], 2, None, (8, 8, 14))
-                for ln in pixelfont.wrap(self.sub, band, 2)[:2]] if self.sub else []
+                for ln in pixelfont.wrap(sub_txt, band, 2)[:2]] if sub_txt else []
         y = LAYOUT.get("center_top", 70) + 6
         for img in [title] + subs:
             if k < 1:

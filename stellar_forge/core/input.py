@@ -120,7 +120,8 @@ class Input:
     def remap(self, event):
         if not hasattr(self, "to_canon"):
             self.rebuild_bindings()
-        if event.type in (pygame.KEYDOWN, pygame.KEYUP) and not getattr(event, "from_pad", False):
+        if event.type in (pygame.KEYDOWN, pygame.KEYUP) and not getattr(event, "from_pad", False) \
+                and not getattr(event, "from_touch", False):
             canon = self.to_canon.get(event.key)
             if canon is not None:
                 d = dict(event.dict)

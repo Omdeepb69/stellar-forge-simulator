@@ -68,6 +68,15 @@ class LogbookScene(Scene):
                     self._set_tab(i)
         elif e.type == pygame.MOUSEWHEEL:
             self.scroll = max(0, self.scroll - e.y)
+        elif e.type == pygame.MOUSEMOTION and e.buttons[0]:
+            # swipe to scroll (phones): one row per 40 px of finger travel
+            self._drag = getattr(self, "_drag", 0.0) - e.rel[1]
+            while self._drag >= 40:
+                self._drag -= 40
+                self.scroll += 1
+            while self._drag <= -40:
+                self._drag += 40
+                self.scroll = max(0, self.scroll - 1)
 
     def _set_tab(self, i):
         self.tab = i % len(TABS)
@@ -95,7 +104,8 @@ class LogbookScene(Scene):
         surf.set_clip(body)
         [self._journal, self._codex, self._archive, self._achievements, self._stats][self.tab](surf, body)
         surf.set_clip(clip)
-        text(surf, "<- -> tabs   Up/Down scroll   B / Esc close", (f.right - 20, f.bottom - 12), 12,
+        text(surf, "tap a tab · swipe to scroll" if self.game.touch.active else
+             "<- -> tabs   Up/Down scroll   B / Esc close", (f.right - 20, f.bottom - 12), 12,
              (130, 140, 170), anchor="bottomright")
 
     def _journal(self, surf, r) -> None:

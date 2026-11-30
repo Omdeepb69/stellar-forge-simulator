@@ -19,6 +19,7 @@ from ..entities.projectiles import Pickup
 from ..systems.items import roll_mod
 from ..ui.text import text
 from ..core.assets import rot as _rot
+from ..core.camera import world_scale
 
 
 class SpaceEvent:
@@ -57,7 +58,7 @@ class Beacon(SpaceEvent):
 
     def draw(self, surf, cam, clock):
         sx, sy = cam.to_screen(self.pos)
-        z = 2 if cam.zoom > 0.45 else 1
+        z = world_scale(cam, 2)
         for k in range(3):
             r = ((clock * 90 + k * 60) % 180) * z
             pygame.draw.circle(surf, (255, 90, 70), (sx, sy), r, 1)
@@ -150,7 +151,7 @@ class CargoPod(SpaceEvent):
         sx, sy = cam.to_screen(self.pos)
         if self.towed:
             pygame.draw.line(surf, (200, 200, 210), (sx, sy), cam.to_screen(self.scene.ship.pos), 2)
-        z = 2 if cam.zoom > 0.45 else 1
+        z = world_scale(cam, 2)
         img = _rot(self.img, self.angle, z)
         surf.blit(img, img.get_rect(center=(sx, sy)))
 
@@ -223,7 +224,7 @@ class Comet:
         sx, sy = cam.to_screen(self.pos)
         if not (-80 < sx < cam.w + 80 and -80 < sy < cam.h + 80):
             return
-        z = 2 if cam.zoom > 0.45 else 1
+        z = world_scale(cam, 2)
         g = glow(int(60 * z) + 8, (140, 200, 255), 0.5)
         surf.blit(g, g.get_rect(center=(sx, sy)), special_flags=pygame.BLEND_ADD)
         img = _rot(self.img, self.angle, z)
@@ -423,7 +424,7 @@ class Defector(SpaceEvent):
         if self.answered:
             return
         sx, sy = cam.to_screen(self.pos)
-        z = 1.5 if cam.zoom > 0.45 else 1
+        z = world_scale(cam, 1.5)
         r = ((clock * 70) % 140) * z
         pygame.draw.circle(surf, (130, 255, 150), (sx, sy), r, 1)
         img = _rot(self.img, clock * 6 % 360, z)

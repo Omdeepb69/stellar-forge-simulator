@@ -226,15 +226,22 @@ def test_relay_invalid_code_rejects():
     srv.stop()
 
 
-def test_host_scene_stays_open_and_displays_code():
+def test_host_scene_stays_open_and_displays_code(tmp_path, monkeypatch):
     """Hosting LAN or Relay from Title must keep HostScene on top until Continue."""
     import pygame
+    from stellar_forge import config
     from stellar_forge.core.game import Game
     from stellar_forge.scenes.menus import HostScene, TitleScene
 
+    monkeypatch.setattr(config, "SAVE_FILE", tmp_path / "savegame.json")
+    monkeypatch.setattr(config, "SETTINGS_FILE", tmp_path / "settings.json")
     g = Game(headless=True)
     g.scenes.switch(TitleScene(g), fade=False)
     hs = HostScene(g)
+    hs._start_lan()
+    assert not hs.started and hs.error          # no world picked yet: nothing is created or overwritten
+    assert not (tmp_path / "savegame.json").exists()
+    g.new_game(seed=99, switch_scene=False, name="Host World")
     g.scenes.push(hs)
     assert g.scenes.top is hs
 

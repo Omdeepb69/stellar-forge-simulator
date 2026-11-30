@@ -35,6 +35,8 @@ SHARD_COLORS = {"crystal": (200, 140, 255), "volcanic": (255, 120, 40), "toxic":
 @dataclass
 class GameState:
     seed: int = field(default_factory=lambda: random.randint(1, 2**31 - 1))
+    world_name: str = ""                                     # chosen when the world is created
+    world: dict = field(default_factory=dict)                # world rules (systems/world_settings.py)
     world_time: float = 0.0
     credits: int = 150
     ore: int = 0
@@ -215,8 +217,14 @@ class GameState:
         self.stats[stat] = self.stats.get(stat, 0) + amount
 
     def earn(self, amount: int) -> None:
-        self.credits += int(amount)
-        self.bump("credits_earned", int(amount))
+        from ..systems import world_settings
+        amount = int(amount * world_settings.value(self.world, "rewards")) if amount > 0 else int(amount)
+        self.credits += amount
+        self.bump("credits_earned", amount)
+
+    @property
+    def display_name(self) -> str:
+        return self.world_name or f"Seed {self.seed}"
 
     def new_game_plus(self) -> "GameState":
         """A fresh galaxy that keeps the pilot's gear, wallet and legend."""
@@ -228,7 +236,7 @@ class GameState:
                         mods=[dict(m) for m in self.mods], equipped=list(self.equipped),
                         trophies=list(self.trophies), logs=list(self.logs), scanned=list(self.scanned),
                         hints_seen=list(self.hints_seen), materials=dict(self.materials),
-                        medkits=self.medkits)
+                        medkits=self.medkits, world_name=self.world_name, world=dict(self.world))
         nxt.fuel, nxt.hull, nxt.shield = nxt.max_fuel, nxt.max_hull, nxt.max_shield
         nxt.pilot_hp = nxt.max_pilot_hp
         return nxt

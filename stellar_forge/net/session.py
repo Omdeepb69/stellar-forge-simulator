@@ -12,6 +12,7 @@ from .protocol import (
     DISCOVERY_REPLY,
     GAME_PORT,
     PLAYER_COLORS,
+    recv_handshake,
     recv_msg,
     send_msg,
 )
@@ -91,6 +92,7 @@ class NetHost:
         self.port = port
         self.discovery_port = discovery_port
         self.max_players = max_players
+        self.world = ""          # world name shown to LAN browsers
         self.welcome_fn = None  # () -> dict with seed & campaign snapshot
         self._lock = threading.Lock()
         self._peers: dict[int, _PeerConn] = {}
@@ -169,7 +171,9 @@ class NetHost:
             if data == DISCOVERY_MAGIC:
                 with self._lock:
                     count = 1 + len(self._peers)
-                reply = f"{DISCOVERY_REPLY}|{self.port}|{self.name}|{count}|{self.max_players}"
+                label = f"{self.world} ({self.name})" if self.world else self.name
+                label = label.replace("|", "/")[:48]
+                reply = f"{DISCOVERY_REPLY}|{self.port}|{label}|{count}|{self.max_players}"
                 try:
                     self._disc.sendto(reply.encode("utf-8"), addr)
                 except OSError:
@@ -283,7 +287,7 @@ class NetClient:
         sock.connect((self.host, self.port))
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         send_msg(sock, {"t": "hello", "name": self.name})
-        resp = recv_msg(sock)
+        resp = recv_handshake(sock)
         if not resp or resp.get("t") == "reject":
             reason = (resp or {}).get("reason", "Connection rejected")
             sock.close()

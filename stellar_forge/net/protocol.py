@@ -37,6 +37,18 @@ def recv_exact(sock: socket.socket, n: int) -> bytes | None:
     return bytes(buf)
 
 
+def recv_handshake(sock: socket.socket, limit: int = 400) -> dict | None:
+    """Read until a ``welcome``/``reject`` arrives.
+
+    Over a relay the host's 20 Hz ``world`` broadcasts can reach a new guest before
+    its ``welcome`` does; those frames are skipped instead of failing the join."""
+    for _ in range(limit):
+        msg = recv_msg(sock)
+        if msg is None or msg.get("t") in ("welcome", "reject"):
+            return msg
+    return None
+
+
 def recv_msg(sock: socket.socket) -> dict | None:
     """Read one length-prefixed JSON message, or None on disconnect."""
     hdr = recv_exact(sock, 4)

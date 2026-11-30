@@ -213,5 +213,5 @@ class EndingScene(Scene):
             fl.set_alpha(int(255 * self.flash))
             surf.blit(fl, (0, 0))
         if self.t < CREDITS_AT:
-            text(surf, "Enter: skip", (config.SCREEN_W - 14, config.SCREEN_H - 10), 12, (90, 100, 130),
+            text(surf, "tap: skip" if self.game.touch.active else "Enter: skip", (config.SCREEN_W - 14, config.SCREEN_H - 10), 12, (90, 100, 130),
                  anchor="bottomright")

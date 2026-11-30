@@ -171,12 +171,30 @@ def test_title_menus_and_settings(game, tmp_path):
     run(game, 0.1, [key(pygame.K_RETURN)])
     ng = game.scenes.top
     assert isinstance(ng, NewGameScene)
+    assert ng.focus == "name"
+    run(game, 0.1, [key(pygame.K_RETURN)])            # Enter on the name box: on to the seed
+    run(game, 0.1, [key(pygame.K_RETURN)])            # ...then the menu: Launch without a name is refused
+    run(game, 0.1, [key(pygame.K_RETURN)])
+    assert game.scenes.top is ng and ng.error and ng.focus == "name"
+    run(game, 0.02, [pygame.event.Event(pygame.TEXTINPUT, text="Nova Prime")])
+    run(game, 0.02, [key(pygame.K_TAB)])
     ng.seed = ""
     for ch in "777":
-        run(game, 0.02, [pygame.event.Event(pygame.KEYDOWN, key=pygame.K_7, mod=0, unicode=ch)])
+        run(game, 0.02, [pygame.event.Event(pygame.TEXTINPUT, text=ch)])
+    run(game, 0.02, [pygame.event.Event(pygame.TEXTINPUT, text="x")])   # seeds are digits only
+    run(game, 0.1, [key(pygame.K_RETURN)])
+    run(game, 0.1, [key(pygame.K_RETURN)])
+    run(game, 1.0)
+    from stellar_forge.scenes.intro import IntroScene
+    assert isinstance(game.scenes.top, IntroScene)              # a new world opens with the cinematic
+    run(game, 0.1, [key(pygame.K_ESCAPE)])                     # skip to the mission card...
+    run(game, 1.0, [key(pygame.K_RETURN)])                     # ...too early to dismiss
+    assert isinstance(game.scenes.top, IntroScene)
     run(game, 0.1, [key(pygame.K_RETURN)])
     run(game, 1.0)
     assert game.state.seed == 777 and isinstance(game.scenes.top, SurfaceScene)
+    assert game.state.world_name == "Nova Prime"
+    assert game.dialogue.active                                # the wake-up lines play after it
     assert config.SAVE_FILE.name == "savegame_2.json"           # slot 2
     assert lb is not None
 

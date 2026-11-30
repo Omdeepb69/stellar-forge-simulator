@@ -8,15 +8,15 @@ source.include_patterns = assets/**
 source.exclude_dirs = tests,docs,.git,.github,stella,saves,__pycache__,.mypy_cache,.pytest_cache,.buildozer,bin,p4a_recipes
 source.exclude_patterns = *.pyc,*.pyo
 
-version = 0.1.19
+version = 0.1.22
 
-requirements = python3,pygame==2.5.2,numpy
+requirements = python3,pygame==2.5.2,numpy,pyjnius,android
 
-orientation = landscape
+orientation = landscape, landscape-reverse
 fullscreen = 1
 
 # Android permissions (INTERNET for multiplayer)
-android.permissions = INTERNET
+android.permissions = INTERNET,VIBRATE,ACCESS_NETWORK_STATE,ACCESS_WIFI_STATE,CHANGE_WIFI_MULTICAST_STATE
 
 # Target / min API levels
 android.api = 33

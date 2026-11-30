@@ -229,7 +229,19 @@ class SpaceScene(Scene):
         c.turn = (k[pygame.K_d] or k[pygame.K_RIGHT]) - (k[pygame.K_a] or k[pygame.K_LEFT])
         c.boost = k[pygame.K_LSHIFT] or k[pygame.K_RSHIFT]
         c.match = k[pygame.K_s] or k[pygame.K_DOWN]
-        c.fire = k[pygame.K_SPACE] or pygame.mouse.get_pressed()[0]
+        touch = self.game.touch
+        # a touch screen also reports taps as mouse presses: only a real mouse fires
+        c.fire = k[pygame.K_SPACE] or (pygame.mouse.get_pressed()[0] and not touch.active)
+        if touch.active and touch.steer is not None:
+            # direction steering: the ship turns to face where the stick points and thrusts
+            # once it is roughly lined up; past the ring it boosts. No aim assist.
+            ux, uy, mag = touch.steer
+            want = math.degrees(math.atan2(ux, -uy))
+            diff = (want - self.ship.angle + 180) % 360 - 180
+            c.turn = max(-1.0, min(1.0, diff / 25))
+            lined_up = abs(diff) < 50
+            c.thrust = c.thrust or (lined_up and mag > 0.35)
+            c.boost = c.boost or (abs(diff) < 30 and mag > 1.08)
         if self.autopilot is not None:
             if c.thrust or c.turn or c.match:
                 self.autopilot = None
@@ -821,7 +833,8 @@ class SpaceScene(Scene):
         self.spawn_timer -= dt
         if self.spawn_timer > 0:
             return
-        self.spawn_timer = random.uniform(2.0, 5.0)
+        from ..systems import world_settings
+        self.spawn_timer = random.uniform(2.0, 5.0) / world_settings.value(self.game.state.world, "enemies")
         if q.cid == "raiders":
             home = self.game.universe.find_body(HOME_STATION)
             hp = home.pos(self.t)
@@ -975,6 +988,8 @@ class SpaceScene(Scene):
         loc = self.system.name if self.system else f"Deep space {self._sector_key[0]},{self._sector_key[1]}"
         info = f"speed {self.ship.vel.length():.0f}" + (f"  ·  vs {ref.name[:12]} {rel:.0f}" if ref else "")
         hud.location(surf, loc, info)
+        if g.touch.active:
+            self._draw_radar(surf)            # phones: the radar joins the right column, clear of the thumbs
         hud.objective(surf, g)
 
         # compass arrows
@@ -1025,7 +1040,8 @@ class SpaceScene(Scene):
             if ev.label and not cam.visible(ev.pos, 40, 0) and ev.pos.distance_to(self.ship.pos) < 4000:
                 hud.edge_arrow(surf, cam.to_screen(ev.pos), (255, 200, 120), ev.label, ev.pos.distance_to(self.ship.pos))
 
-        self._draw_radar(surf)
+        if not g.touch.active:
+            self._draw_radar(surf)
 
         boss = self.boss
         if boss is not None:
@@ -1070,9 +1086,9 @@ class SpaceScene(Scene):
         for i, w in enumerate(dict.fromkeys(self.warnings)):
             hud.warning(surf, w, self.clock, i)
         if self.in_nebula:
-            text(surf, "In nebula: hidden from raiders, sensors scrambled", (config.SCREEN_W // 2, 40), 14,
-                 (200, 160, 255), anchor="center")
-        if g.settings.show_hints and not talking:
+            text(surf, "In nebula: hidden from raiders, sensors scrambled",
+                 (config.SCREEN_W // 2, max(40, hud.LAYOUT["center_top"] + 6)), 14, (200, 160, 255), anchor="center")
+        if g.settings.show_hints and not talking and not g.touch.active:
             k = g.input.key_name
             text(surf, hud.fit(f"W thrust  A/D turn  S brake  SPACE fire  L land  E dock  M map  "
                                f"{k('camera')} camera  {k('corps')} Corps  {k('autopilot')} autopilot",
@@ -1099,7 +1115,7 @@ class SpaceScene(Scene):
 
     def _draw_weapon(self, surf) -> None:
         st = self.game.state
-        if len(st.weapons) < 2:
+        if len(st.weapons) < 2 or self.game.touch.active:      # phones: the weapon button shows it
             return
         from ..systems.items import WEAPONS
         x, y = 22, config.SCREEN_H - 64
@@ -1119,7 +1135,10 @@ class SpaceScene(Scene):
         th = theme()
         ring = th.parts["porthole"].img
         big = pygame.transform.scale(ring, (ring.get_width() * 2, ring.get_height() * 2))
-        rc = big.get_rect(bottomright=(config.SCREEN_W - 12, config.SCREEN_H - 28))
+        if self.game.touch.active:
+            rc = big.get_rect(topright=(config.SCREEN_W - 12, hud.LAYOUT["right_bottom"] + 8))
+        else:
+            rc = big.get_rect(bottomright=(config.SCREEN_W - 12, config.SCREEN_H - 28))
         cx, cy = rc.center
         R = rc.w // 2 - 18
         pygame.draw.circle(surf, th.c["glass"], (cx, cy), R + 4)
@@ -1154,4 +1173,6 @@ class SpaceScene(Scene):
         for k in range(5):
             surf.fill((255, 255, 255), (int(cx + fwd.x * k * 3) // 2 * 2, int(cy + fwd.y * k * 3) // 2 * 2, 4, 4))
         surf.blit(big, rc)
-        text(surf, f"radar {rng / 1000:.0f}k", (cx, rc.bottom + 2), 13, th.c["dim"], anchor="midtop", outline=True)
+        lbl = text(surf, f"radar {rng / 1000:.0f}k", (cx, rc.bottom + 2), 13, th.c["dim"], anchor="midtop", outline=True)
+        if self.game.touch.active:
+            hud.LAYOUT["right_bottom"] = lbl.bottom
