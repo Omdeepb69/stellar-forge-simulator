@@ -45,7 +45,8 @@ def font(size: int, bold: bool = False):
 
 
 def text(surf, msg, pos, size=16, color=config.WHITE, bold=False, anchor="topleft", shadow=True, outline=False):
-    return pixelfont.draw(surf, str(msg), pos, scale_for(size), tuple(color)[:3], anchor,
+    from .touchtext import on_screen                 # phones: never show keyboard keys
+    return pixelfont.draw(surf, on_screen(str(msg)), pos, scale_for(size), tuple(color)[:3], anchor,
                           shadow=(10, 8, 18) if shadow and not outline else None,
                           outline=(8, 8, 14) if outline else None)
 

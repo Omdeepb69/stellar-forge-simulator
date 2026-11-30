@@ -159,6 +159,15 @@ class SurfaceScene(Scene):
         if st.pilot_hp <= 0:
             st.pilot_hp = st.max_pilot_hp
 
+    def on_canvas_resize(self) -> None:
+        """The phone's canvas got wider: repaint the sky and layers at the new width."""
+        from ..surface.render import WorldPainter
+        from ..ui.lighting import Lighting
+        self.painter = WorldPainter(self)
+        self._liquid_layer = pygame.Surface((config.SCREEN_W, config.SCREEN_H), pygame.SRCALPHA)
+        self._night_sky = None
+        self.lighting = Lighting()
+
     def save_location(self) -> None:
         self.game.state.location = {"kind": "surface", "planet": self.planet.id}
 

@@ -17,7 +17,10 @@ from ..ui.starfield import Starfield
 from ..ui.text import text
 from ..core.assets import rot as _rot
 
-CENTER = Vector2(config.SCREEN_W / 2, config.SCREEN_H / 2 - 10)
+def _center() -> Vector2:
+    """The middle of the screen, from the live screen size."""
+    return Vector2(config.SCREEN_W / 2, config.SCREEN_H / 2 - 10)
+
 BREAK, SCATTER, CARD, END = 3.0, 6.5, 10.5, 15.0
 CAPTIONS = [
     (0.4, BREAK, "As the Warlord fell, the Forge screamed."),
@@ -42,7 +45,7 @@ class ActTwoScene(Scene):
         self.shards = {b: a.image(f"generated/items/shard_{b}.png", size=(34, 44)) for b in SHARD_BIOMES}
         self.ship = a.image("generated/ships/dreadnought.png", scale=0.35, tint=(90, 90, 110))
         rng = random.Random(7)
-        self.targets = [CENTER + Vector2(1, 0).rotate(-90 + k * 72 + rng.uniform(-15, 15)) * rng.uniform(250, 330)
+        self.targets = [_center() + Vector2(1, 0).rotate(-90 + k * 72 + rng.uniform(-15, 15)) * rng.uniform(250, 330)
                         for k in range(5)]
         self.dirs = [Vector2(1, 0).rotate(-90 + k * 72) for k in range(5)]
         self.boomed = False
@@ -78,7 +81,7 @@ class ActTwoScene(Scene):
             if random.random() < dt * (2 + self.t * 3):
                 self.shake = 6 + self.t * 3
                 self.game.audio.play("hit", 0.3)
-                p = CENTER + Vector2(random.uniform(-110, 110), random.uniform(-110, 110))
+                p = _center() + Vector2(random.uniform(-110, 110), random.uniform(-110, 110))
                 self.particles.burst(p.x, p.y, 10, 160, [(255, 90, 60), (255, 200, 120)], life=(0.2, 0.6))
         elif not self.boomed:
             self.boomed = True
@@ -86,10 +89,10 @@ class ActTwoScene(Scene):
             self.shake = 26
             self.game.audio.play("explosion", 1.0)
             self.game.audio.play("warp", 0.6)
-            self.particles.explosion(CENTER.x, CENTER.y, 3.0)
+            self.particles.explosion(_center().x, _center().y, 3.0)
             for _ in range(140):
                 v = Vector2(1, 0).rotate(random.uniform(0, 360)) * random.uniform(120, 700)
-                self.particles.emit(CENTER.x, CENTER.y, v.x, v.y, random.uniform(0.6, 1.6), random.uniform(3, 7),
+                self.particles.emit(_center().x, _center().y, v.x, v.y, random.uniform(0.6, 1.6), random.uniform(3, 7),
                                     random.choice([(255, 180, 90), (255, 240, 200), (150, 140, 130)]), drag=1.5)
         if BREAK < self.t < SCATTER:
             for k, b in enumerate(SHARD_BIOMES):
@@ -106,9 +109,9 @@ class ActTwoScene(Scene):
     def _shard_pos(self, k: int) -> Vector2:
         f = max(0.0, min(1.0, (self.t - BREAK) / (SCATTER - BREAK)))
         ease = 1 - (1 - f) ** 3
-        start = CENTER + self.dirs[k] * 20
+        start = _center() + self.dirs[k] * 20
         # curve out, then settle on its distant world
-        mid = CENTER + self.dirs[k].rotate(35) * 420
+        mid = _center() + self.dirs[k].rotate(35) * 420
         a = start.lerp(mid, ease)
         b = mid.lerp(self.targets[k], ease)
         return a.lerp(b, ease)
@@ -120,11 +123,11 @@ class ActTwoScene(Scene):
         if self.t < BREAK + 0.6:
             heat = min(1.0, self.t / BREAK)
             g = glow(int(150 + 120 * heat) // 4 * 4, (255, int(190 - 120 * heat), 90), 0.5 + 0.5 * heat)
-            surf.blit(g, g.get_rect(center=CENTER + off), special_flags=pygame.BLEND_ADD)
+            surf.blit(g, g.get_rect(center=_center() + off), special_flags=pygame.BLEND_ADD)
             gate = _rot(self.gate, self.t * 25 * heat, 1.2)
             if self.t > BREAK:
                 gate.set_alpha(int(255 * max(0, 1 - (self.t - BREAK) / 0.6)))
-            surf.blit(gate, gate.get_rect(center=CENTER + off))
+            surf.blit(gate, gate.get_rect(center=_center() + off))
         elif self.t < CARD + 1:
             # the broken ring drifting apart
             for k in range(6):
@@ -132,7 +135,7 @@ class ActTwoScene(Scene):
                 piece = _rot(self.gate.subsurface(gate_piece(self.gate, k)),
                                                   self.t * (20 + k * 7), 0.9)
                 piece.set_alpha(150)
-                surf.blit(piece, piece.get_rect(center=CENTER + d + off))
+                surf.blit(piece, piece.get_rect(center=_center() + d + off))
         if self.t > BREAK:
             for k, b in enumerate(SHARD_BIOMES):
                 p = self._shard_pos(k) + off
@@ -225,8 +228,8 @@ class BellScene(Scene):
             self.game.audio.play("warp", 0.6)
         if random.random() < 0.5:
             a = random.uniform(0, math.tau)
-            p = CENTER + Vector2(math.cos(a), math.sin(a)) * random.uniform(300, 600)
-            v = (CENTER - p) * 0.4
+            p = _center() + Vector2(math.cos(a), math.sin(a)) * random.uniform(300, 600)
+            v = (_center() - p) * 0.4
             self.particles.emit(p.x, p.y, v.x, v.y, 1.2, random.uniform(2, 4), (120, 255, 230), glow=True)
         if self.t >= self.END:
             self._finish()
@@ -236,9 +239,9 @@ class BellScene(Scene):
         self.stars.draw(surf, self.t * 8, self.t * 3)
         k = min(1.0, self.t / 3)
         g = glow(int(220 + 60 * math.sin(self.t)) // 4 * 4, (90, 240, 220), 0.5 * k)
-        surf.blit(g, g.get_rect(center=CENTER), special_flags=pygame.BLEND_ADD)
+        surf.blit(g, g.get_rect(center=_center()), special_flags=pygame.BLEND_ADD)
         w, h = 300, 380
-        sx, sy = CENTER
+        sx, sy = _center()
         pts = [(sx - w * 0.2, sy - h * 0.5), (sx + w * 0.2, sy - h * 0.5), (sx + w * 0.35, sy + h * 0.1),
                (sx + w * 0.5, sy + h * 0.45), (sx - w * 0.5, sy + h * 0.45), (sx - w * 0.35, sy + h * 0.1)]
         pygame.draw.polygon(surf, (24, 60, 70), pts)
@@ -250,7 +253,7 @@ class BellScene(Scene):
             for i in range(4):
                 r = (self.t - 5.0) * 300 - i * 120
                 if 0 < r < 1300:
-                    pygame.draw.circle(surf, (120, 255, 230), CENTER, r, 2)
+                    pygame.draw.circle(surf, (120, 255, 230), _center(), r, 2)
         self.particles.draw(surf, lambda pt: pt)
         for i, (t0, msg) in enumerate(self.LINES):
             if t0 <= self.t < self.CARD:
@@ -314,7 +317,7 @@ class CaptionScene(Scene):
         surf.fill((2, 6, 10))
         self.stars.draw(surf, self.t * 6, self.t * 2)
         g = glow(240, (90, 240, 220), 0.35)
-        surf.blit(g, g.get_rect(center=CENTER), special_flags=pygame.BLEND_ADD)
+        surf.blit(g, g.get_rect(center=_center()), special_flags=pygame.BLEND_ADD)
         if self.t < self.card:
             k = int(max(0.0, self.t - 1.0) // self.per)
             if 0 <= k < len(self.captions):

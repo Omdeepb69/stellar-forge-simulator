@@ -20,7 +20,12 @@ WHOLE = {
     "Arrow keys or A/D to walk, W or Up to jump, hold it to use the jetpack. [E] boards the rocket.":
         "Walk with the left stick. JUMP jumps - hold it in the air for the jetpack. "
         "The action button boards the rocket.",
+    "Up/Down to browse": "swipe to browse",
+    "Left/Right choose  ·  Enter select  ·  Esc back": "tap a world",
+    "Esc back  ·  hold Down to speed up": "tap to go back",
+    "[E] read glyphs": "USE: read glyphs",
 }
+_KEYISH = ("[", "TAB", "Enter", "click", "Esc", "Up/Down", "Left/Right")
 # whole phrases first, so the common sentences read naturally
 PHRASES = [
     (r"TAB-select a (?:body|target)", "tap a planet"),
@@ -52,8 +57,17 @@ def _press(m) -> str:
     return ("Tap " if cap else "tap ") + name
 
 
+def on_screen(msg: str) -> str:
+    """For text drawn straight to the screen: rewritten only while touch controls are active."""
+    if msg and any(s in msg for s in _KEYISH):
+        from .hud import TOUCH_UI
+        if TOUCH_UI:
+            return touchify(msg)
+    return msg
+
+
 def touchify(msg: str) -> str:
-    if not msg or not any(s in msg for s in ("[", "TAB", "Enter", "click")):
+    if not msg or not any(s in msg for s in _KEYISH):
         return msg
     if msg in WHOLE:
         return WHOLE[msg]

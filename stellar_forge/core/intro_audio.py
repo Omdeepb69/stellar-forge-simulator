@@ -728,13 +728,24 @@ class IntroScore:
         return None
 
     def _render_all(self) -> None:
+        import time
+        from .. import config
         while not self.closed:
+            if config.IS_ANDROID:
+                time.sleep(0.01)                     # phones: give the game's frames room
             name = self._next_job()
             if name is None:
                 return
             try:
-                stems = render(name)
-                pcm = {k: (np.clip(v, -1, 1) * 32767).astype(np.int16) for k, v in stems.items()}
+                from pathlib import Path
+                from . import audio_cache
+                fp = audio_cache.fingerprint(Path(__file__))
+                pcm = {k: audio_cache.load(f"intro_{name}_{k}", fp) for k in ("music", "fx")}
+                if any(v is None for v in pcm.values()):          # phones: rendered once, ever
+                    stems = render(name)
+                    pcm = {k: (np.clip(v, -1, 1) * 32767).astype(np.int16) for k, v in stems.items()}
+                    for k, v in pcm.items():
+                        audio_cache.save(f"intro_{name}_{k}", fp, v)
             except Exception as exc:  # pragma: no cover - never let sound break the intro
                 print(f"[intro audio] {name}: {exc}")
                 pcm = {}                                 # that chapter plays silent; the rest still render

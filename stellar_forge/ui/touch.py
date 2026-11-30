@@ -662,44 +662,64 @@ class TouchOverlay:
             img.fill((8, 10, 14, 255), (x - 3, y - 3, 6, 6))
             img.fill(col, (x - 2, y - 2, 4, 4))
 
+    _btn_cache: dict = {}
+
     def _draw_button(self, surf, b: Button, active: bool, alpha: float) -> None:
+        """Blit a button's finished image; it is only re-rendered when what it shows changes."""
+        meter = self._meter(b)
+        total = 24 if b.r > 45 else 18
+        lit = int(round(meter[0] * total)) if meter else -1
+        pulse = int((0.5 + 0.5 * math.sin(pygame.time.get_ticks() / 170)) * 7) if (b.hi and not active) else 0
+        k = 1.0 if (active or b.hi) else round(min(1.0, alpha + 0.4), 2)
+        key = (int(b.r), b.label, b.icon, active, b.hi, pulse, lit, meter[1] if meter else None, k)
+        img = self._btn_cache.get(key)
+        if img is None:
+            if len(self._btn_cache) > 300:
+                self._btn_cache.clear()
+            img = self._btn_cache[key] = self._render_button(b, active, pulse / 7, lit, total,
+                                                             meter[1] if meter else None, k)
+        w = img.get_width()                       # the disc is w x w, centred on the button; the tag hangs below
+        surf.blit(img, (int(b.x) - w // 2, int(b.y) - w // 2))
+
+    def _render_button(self, b: Button, active: bool, pulse: float, lit: int, total: int, mcol, k: float):
         from . import pixelfont
         from .text import theme
         th = theme()
         r = int(b.r)
-        meter = self._meter(b)
         pad = 12
         size = r * 2 + pad * 2
-        img = pygame.Surface((size, size), pygame.SRCALPHA)
+        img = pygame.Surface((size, size + 22), pygame.SRCALPHA)       # room below for the name tag
+        disc = pygame.Surface((size, size), pygame.SRCALPHA)
         c = (size // 2, size // 2)
         # the glass: dark teal (amber when pressed), with a sheen like the radar's
-        pygame.draw.circle(img, (*th.c["glass"], 235) if not active else (92, 70, 18, 245), c, r - 3)
-        pygame.draw.circle(img, (*th.c["glass2"], 255) if not active else (150, 116, 34, 255), c, int(r * 0.78))
+        pygame.draw.circle(disc, (*th.c["glass"], 235) if not active else (92, 70, 18, 245), c, r - 3)
+        pygame.draw.circle(disc, (*th.c["glass2"], 255) if not active else (150, 116, 34, 255), c, int(r * 0.78))
         sheen = pygame.Rect(0, 0, int(r * 1.3), int(r * 1.3))
         sheen.center = (c[0] - r // 6, c[1] - r // 6)
-        pygame.draw.arc(img, (255, 255, 255, 60), sheen, math.radians(100), math.radians(170), 3)
+        pygame.draw.arc(disc, (255, 255, 255, 60), sheen, math.radians(100), math.radians(170), 3)
         if b.hi or active:                       # the action button breathes gold; a press glows
-            k = 0.5 + 0.5 * math.sin(pygame.time.get_ticks() / 170) if not active else 1.0
-            pygame.draw.circle(img, (*th.c["accent"], int(120 + 120 * k)), c, r + 4, 4)
+            kk = pulse if not active else 1.0
+            pygame.draw.circle(disc, (*th.c["accent"], int(120 + 120 * kk)), c, r + 4, 4)
         ring = self._ring(r * 2)
-        img.blit(ring, ring.get_rect(center=c))
-        if meter is not None:
-            self._pips(img, c, r + 7, meter[0], meter[1], 24 if r > 45 else 18)
+        disc.blit(ring, ring.get_rect(center=c))
+        if lit >= 0 and mcol is not None:
+            self._pips(disc, c, r + 7, lit / total, mcol, total)
         if b.icon:
             isz = max(16, int(r * (0.95 if r > 45 else 1.05)) // 4 * 4)
             ic = self._icon(b.icon, isz)
-            img.blit(ic, ic.get_rect(center=(c[0], c[1] - 3 + (2 if active else 0))))
-        if not (active or b.hi):
-            img.set_alpha(int(255 * min(1.0, alpha + 0.4)))
-        surf.blit(img, (int(b.x) - size // 2, int(b.y) - size // 2))
+            disc.blit(ic, ic.get_rect(center=(c[0], c[1] - 3 + (2 if active else 0))))
+        if k < 1.0:
+            disc.set_alpha(int(255 * k))
+        img.blit(disc, (0, 0))
         # a brass name tag pinned to the porthole's lower rim (like the dialogue nameplates)
         gold = active or b.hi
         tw = pixelfont.width(b.label, 2)
         tag = pygame.Rect(0, 0, tw + 18, 22)
-        tag.midtop = (int(b.x), int(b.y) + r - 12)
-        th.parts["plate_gold" if gold else "chip"].draw(surf, tag)
-        pixelfont.draw(surf, b.label, (tag.centerx, tag.centery + 1), 2,
+        tag.midtop = (size // 2, c[1] + r - 12)
+        th.parts["plate_gold" if gold else "chip"].draw(img, tag)
+        pixelfont.draw(img, b.label, (tag.centerx, tag.centery + 1), 2,
                        th.c["accent"] if gold else th.c["text"], "center")
+        return img
 
     def _draw_pause(self, surf, rect: pygame.Rect, active: bool) -> None:
         from .text import theme
@@ -729,6 +749,28 @@ class TouchOverlay:
         steering = prof == "space" and self.steer is not None
         boost = steering and mag > 1.0
         size = R * 2 + 24
+        heading = None
+        if prof == "space":
+            ship = getattr(self.game.scenes.top, "ship", None)
+            heading = int(ship.angle // 10) * 10 if ship is not None else None
+        level = round(min(1.0, alpha + (0.4 if mag > 0 else 0.15)), 2)
+        key = ("stick", R, prof, boost, heading, level)
+        base = self._btn_cache.get(key)
+        if base is None:
+            base = self._btn_cache[key] = self._render_stick_base(R, size, prof, boost, heading, level)
+        surf.blit(base, (cx - size // 2, cy - size // 2))
+        k = min(1.0, mag)
+        nx = cx + int(ux * k * R * 0.6)
+        ny = cy if prof == "foot" else cy + int(uy * k * R * 0.6)
+        moving = mag > 0.22
+        pygame.draw.circle(surf, th.c["glass2"] if not moving else (110, 88, 26), (nx, ny), kr)
+        knob = self._ring(kr * 2)
+        surf.blit(knob, knob.get_rect(center=(nx, ny)))
+        th.lamp(surf, (nx, ny), on=moving)
+
+    def _render_stick_base(self, R, size, prof, boost, heading, level):
+        from .text import theme
+        th = theme()
         base = pygame.Surface((size, size), pygame.SRCALPHA)
         c = (size // 2, size // 2)
         pygame.draw.circle(base, (*th.c["glass"], 190), c, R - 4)
@@ -749,20 +791,10 @@ class TouchOverlay:
                 else:
                     base.fill(dim, (x0 - k * 2 - 1, y0 + dy * o, 2, 2))
                     base.fill(dim, (x0 + k * 2 - 1, y0 + dy * o, 2, 2))
-        if prof == "space":                      # a gold tick on the rim: where the ship's nose points now
-            ship = getattr(self.game.scenes.top, "ship", None)
-            if ship is not None:
-                a = math.radians(ship.angle)
-                hx, hy = c[0] + math.sin(a) * (R - 10), c[1] - math.cos(a) * (R - 10)
-                base.fill((8, 10, 14, 255), (int(hx) - 5, int(hy) - 5, 10, 10))
-                base.fill((*th.c["accent"], 255), (int(hx) - 3, int(hy) - 3, 6, 6))
-        base.set_alpha(int(255 * min(1.0, alpha + (0.4 if mag > 0 else 0.15))))
-        surf.blit(base, (cx - size // 2, cy - size // 2))
-        k = min(1.0, mag)
-        nx = cx + int(ux * k * R * 0.6)
-        ny = cy if prof == "foot" else cy + int(uy * k * R * 0.6)
-        moving = mag > 0.22
-        pygame.draw.circle(surf, th.c["glass2"] if not moving else (110, 88, 26), (nx, ny), kr)
-        knob = self._ring(kr * 2)
-        surf.blit(knob, knob.get_rect(center=(nx, ny)))
-        th.lamp(surf, (nx, ny), on=moving)
+        if heading is not None:                  # a gold tick on the rim: where the ship's nose points now
+            a = math.radians(heading)
+            hx, hy = c[0] + math.sin(a) * (R - 10), c[1] - math.cos(a) * (R - 10)
+            base.fill((8, 10, 14, 255), (int(hx) - 5, int(hy) - 5, 10, 10))
+            base.fill((*th.c["accent"], 255), (int(hx) - 3, int(hy) - 3, 6, 6))
+        base.set_alpha(int(255 * level))
+        return base

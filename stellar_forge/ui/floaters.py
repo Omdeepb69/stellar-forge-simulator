@@ -12,7 +12,8 @@ class Floaters:
         self.cap = cap
 
     def add(self, x: float, y: float, msg, color=(255, 255, 255), size: int = 16, life: float = 0.8) -> None:
-        self.items.append([x + random.uniform(-8, 8), y, -110.0, str(msg), color, life, life, size])
+        from .touchtext import on_screen
+        self.items.append([x + random.uniform(-8, 8), y, -110.0, on_screen(str(msg)), color, life, life, size])
         if len(self.items) > self.cap:
             self.items.pop(0)
 

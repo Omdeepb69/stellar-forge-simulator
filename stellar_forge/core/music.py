@@ -115,7 +115,11 @@ def render_track(name: str) -> np.ndarray:
     n_chords = int(round(total / chord_len))
     scale = sorted({(p % 12) for ch in spec["prog"] for p in ch})
 
+    import time
+    from .. import config
     for ci in range(n_chords):
+        if config.IS_ANDROID:
+            time.sleep(0.004)           # phones: let the game draw frames while this renders
         chord = spec["prog"][ci % len(spec["prog"])]
         start = ci * chord_len
         pad = _pad([_note(p) for p in chord], chord_len + 1.0, rng, spec["bright"])
@@ -161,6 +165,8 @@ def render_track(name: str) -> np.ndarray:
     if spec["drums"]:
         beats = int(total / beat)
         for b in range(beats):
+            if config.IS_ANDROID and b % 8 == 0:
+                time.sleep(0.002)
             t0 = b * beat
             if spec["drums"] == "full":
                 if b % 2 == 0:
@@ -235,9 +241,15 @@ class Music:
     def _build(self, name: str) -> None:
         try:
             with self._build_lock:
-                data = render_track(name)
+                from . import audio_cache
+                from pathlib import Path
+                fp = audio_cache.fingerprint(Path(__file__), TRACKS[name])
+                pcm = audio_cache.load(f"music_{name}", fp)        # phones: rendered once, ever
+                if pcm is None:
+                    data = render_track(name)
+                    pcm = (np.clip(data, -1, 1) * 32767).astype(np.int16)
+                    audio_cache.save(f"music_{name}", fp, pcm)
                 ch = self.audio.channels
-                pcm = (np.clip(data, -1, 1) * 32767).astype(np.int16)
                 if ch == 1:
                     pcm = pcm.mean(axis=1).astype(np.int16)
                 snd = pygame.sndarray.make_sound(np.ascontiguousarray(pcm))

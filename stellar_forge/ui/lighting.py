@@ -13,7 +13,7 @@ import pygame
 from .. import config
 from ..core.assets import glow
 
-SCALE = 3
+SCALE = 4 if config.IS_ANDROID else 3          # phones: a coarser (cheaper) darkness layer
 
 
 @lru_cache(maxsize=32)
@@ -38,6 +38,7 @@ def _hole(radius: int) -> pygame.Surface:
 class Lighting:
     def __init__(self):
         self.small = pygame.Surface((config.SCREEN_W // SCALE, config.SCREEN_H // SCALE), pygame.SRCALPHA)
+        self.big: pygame.Surface | None = None       # the scaled-up darkness, reused every frame
         self.lights: list[tuple] = []
 
     def add(self, x: float, y: float, radius: float, color=None, strength: float = 1.0) -> None:
@@ -50,6 +51,9 @@ class Lighting:
         if darkness <= 2:
             self.lights.clear()
             return
+        want = (config.SCREEN_W // SCALE, config.SCREEN_H // SCALE)
+        if self.small.get_size() != want:            # the canvas was re-fitted to the phone
+            self.small = pygame.Surface(want, pygame.SRCALPHA)
         small = self.small
         small.fill((*tint, int(darkness)))
         for x, y, r, _c, strength in self.lights:
@@ -60,7 +64,10 @@ class Lighting:
                 hole.fill((255, 255, 255, int(255 * strength)), special_flags=pygame.BLEND_RGBA_MULT)
             for _ in range(2 if strength >= 1 else 1):
                 small.blit(hole, (x / SCALE - rr, y / SCALE - rr), special_flags=pygame.BLEND_RGBA_SUB)
-        surf.blit(pygame.transform.scale(small, surf.get_size()), (0, 0))   # chunky, like the art
+        if self.big is None or self.big.get_size() != surf.get_size():
+            self.big = pygame.Surface(surf.get_size(), pygame.SRCALPHA)
+        pygame.transform.scale(small, surf.get_size(), self.big)         # chunky, like the art
+        surf.blit(self.big, (0, 0))
         k = darkness / 255
         for x, y, r, color, strength in self.lights:
             if color:

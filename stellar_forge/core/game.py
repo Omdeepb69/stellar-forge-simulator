@@ -49,7 +49,7 @@ class Game:
             self._display = pygame.display.set_mode((0, 0))
             dw, dh = self._display.get_size()
             if dw > 0 and dh > 0:
-                config.SCREEN_W = max(1280, min(1920, (int(round(config.SCREEN_H * dw / dh)) // 2) * 2))
+                config.SCREEN_W = self._canvas_width(dw, dh)
                 from ..ui import hud
                 hud.refresh_layout()
             self.screen = pygame.Surface((config.SCREEN_W, config.SCREEN_H))
@@ -89,7 +89,10 @@ class Game:
         self.hitstop = 0.0
         self.slow_t = 0.0
         self.apply_settings()
-        if not config.IS_ANDROID:
+        if config.IS_ANDROID:
+            # phones: render (or load from the cache) every track now, gently, while the title shows
+            self.music.prewarm(["title", "surface", "space", "stronghold", "boss", "ending"])
+        else:
             self.music.prewarm(["title", "surface", "space"])
 
     def _set_icon(self) -> None:
@@ -504,10 +507,46 @@ class Game:
         except Exception:
             pass
 
+    @staticmethod
+    def _canvas_width(dw: int, dh: int) -> int:
+        """The canvas is always 720 tall; its width follows the phone's shape so the picture fills it."""
+        return max(1280, min(1920, (int(round(config.SCREEN_H * dw / dh)) // 2) * 2))
+
+    def _sync_display(self) -> None:
+        """Phones: when the window changes size (Android finishing hiding the status bar, the notch
+        area becoming ours, a rotation) re-fit the canvas so there are never black bars."""
+        try:
+            ws = pygame.display.get_window_size()
+        except (pygame.error, AttributeError):
+            return
+        if not ws[0] or not ws[1] or ws == self._display.get_size():
+            return
+        surf = pygame.display.get_surface()
+        if surf is None or surf.get_size() != ws:
+            try:
+                surf = pygame.display.set_mode(ws)
+            except pygame.error:
+                return
+        self._display = surf
+        w = self._canvas_width(*ws)
+        if w != config.SCREEN_W:
+            config.SCREEN_W = w
+            self.screen = pygame.Surface((config.SCREEN_W, config.SCREEN_H))
+            from ..ui import hud
+            hud.refresh_layout()
+            for scene in self.scenes.stack:          # scenes rebuild anything painted at the old width
+                hook = getattr(scene, "on_canvas_resize", None)
+                if hook is not None:
+                    hook()
+        self.touch.calibrate(ws)
+        self.touch.reset()
+
     def _viewport(self) -> tuple[int, int, int, int]:
         if self._display is None:
             return 0, 0, config.SCREEN_W, config.SCREEN_H
         dw, dh = self._display.get_size()
+        if abs(dw / dh - config.SCREEN_W / config.SCREEN_H) < 0.02:
+            return 0, 0, dw, dh                       # same shape: fill it exactly, no hairline bars
         scale = min(dw / config.SCREEN_W, dh / config.SCREEN_H)
         vw, vh = max(1, int(config.SCREEN_W * scale)), max(1, int(config.SCREEN_H * scale))
         return (dw - vw) // 2, (dh - vh) // 2, vw, vh
@@ -557,6 +596,8 @@ class Game:
                     yield ev
 
     def step(self, dt: float, events=None) -> None:
+        if self._display is not None and config.IS_ANDROID:
+            self._sync_display()
         for event in self._expand(pygame.event.get() if events is None else events):
             if event.type == pygame.QUIT:
                 if self.state and self.state.hull > 0 and self.state.pilot_hp > 0:
@@ -635,9 +676,17 @@ class Game:
                 self._display.blit(self.screen, (0, 0))
             else:
                 vx, vy, vw, vh = self._viewport()
-                self._display.fill((0, 0, 0))
-                scaled = pygame.transform.scale(self.screen, (vw, vh))
-                self._display.blit(scaled, (vx, vy))
+                if (vw, vh) != (dw, dh):
+                    self._display.fill((0, 0, 0))
+                if getattr(self, "_direct_scale", True):
+                    try:   # scale straight into the screen: no extra full-screen copy every frame
+                        dest = self._display if (vw, vh) == (dw, dh) else \
+                            self._display.subsurface((vx, vy, vw, vh))
+                        pygame.transform.scale(self.screen, (vw, vh), dest)
+                    except (ValueError, pygame.error):
+                        self._direct_scale = False          # e.g. a 16-bit phone screen: copy instead
+                if not getattr(self, "_direct_scale", True):
+                    self._display.blit(pygame.transform.scale(self.screen, (vw, vh)), (vx, vy))
         pygame.display.flip()
         if config.IS_ANDROID and not getattr(self, "_splash_hidden", False):
             self._splash_hidden = True

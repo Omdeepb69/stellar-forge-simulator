@@ -45,7 +45,7 @@ class Row:
 class StationScene(Scene):
     is_overlay = True
     menu = True
-    touch_back = False          # "Undock" is right there in the list
+    touch_back = False          # phones get an Undock button in the header instead
 
     def __init__(self, game, station):
         super().__init__(game)
@@ -363,6 +363,35 @@ class StationScene(Scene):
                 alt = rows[min(self.index, len(rows) - 1)].alt
                 if alt:
                     alt()
+        elif e.type == pygame.MOUSEBUTTONDOWN and e.button == 1 and self.game.touch.active:
+            # phones: tap a row to look at it; the big button in the card buys - no accidental buys
+            self._drag = 0.0
+            for name, r in getattr(self, "_touch_rects", {}).items():
+                if r is not None and r.collidepoint(e.pos):
+                    self.game.audio.play("ui", 0.8)
+                    if name == "undock":
+                        self._undock()
+                    elif name == "act":
+                        self._activate(rows[min(self.index, len(rows) - 1)])
+                    elif name == "alt" and rows[min(self.index, len(rows) - 1)].alt:
+                        rows[min(self.index, len(rows) - 1)].alt()
+                    return
+            for i, r in enumerate(self._tab_rects()):
+                if r.inflate(16, 16).collidepoint(e.pos):
+                    self._set_tab(i)
+                    return
+            for i, r in self._row_rects(len(rows)):
+                if r.collidepoint(e.pos):
+                    if i != self.index:
+                        self.game.audio.play("ui", 0.4)
+                    self.index = i
+        elif e.type == pygame.MOUSEMOTION and self.game.touch.active:
+            if e.buttons[0]:                          # swipe the list
+                self._drag = getattr(self, "_drag", 0.0) - e.rel[1]
+                while abs(self._drag) >= 58:
+                    d = 1 if self._drag > 0 else -1
+                    self._drag -= 58 * d
+                    self.index = max(0, min(len(rows) - 1, self.index + d))
         elif e.type == pygame.MOUSEBUTTONDOWN and e.button in (1, 3):
             for i, r in enumerate(self._tab_rects()):
                 if r.collidepoint(e.pos):
@@ -384,7 +413,7 @@ class StationScene(Scene):
 
     # ---- layout ----------------------------------------------------------------
     def _frame(self):
-        return pygame.Rect(60, 46, 1160, 628)
+        return pygame.Rect((config.SCREEN_W - 1160) // 2, 46, 1160, 628)     # centred on wide phones too
 
     def _inner(self):
         return theme().inner(self._frame(), 36)
@@ -423,6 +452,16 @@ class StationScene(Scene):
         th.text(surf, f"{fname}  ·  {standing(rep)}" + ("  ·  refuel & repair free" if self.free else ""),
                 (g.x + 82, g.y + 44), 2, c["good"] if self.free else c["dim"])
         wal = th.plate(surf, (g.right - 240, g.y + 6, 240, 46))
+        touch = self.game.touch.active
+        self._touch_rects = {"undock": None, "act": None, "alt": None}
+        if touch:                                     # phones: a real Undock button, always in reach
+            ur = pygame.Rect(wal.x - 196, wal.y, 180, 46)
+            th.plate(surf, ur, gold=True)
+            ic = th.icons.get("ship")
+            if ic is not None:
+                surf.blit(ic, ic.get_rect(midleft=(ur.x + 12, ur.centery)))
+            th.text(surf, "Undock", (ur.x + 58, ur.centery), 2, c["accent"], "midleft")
+            self._touch_rects["undock"] = ur.inflate(10, 16)
         th.counter(surf, (wal.x + 16, wal.centery), "coin", f"{st.credits:,}", c["accent"])
         th.counter(surf, (wal.x + 140, wal.centery), "ore", str(st.ore))
         th.divider(surf, g.x, g.right, g.y + 78)
@@ -492,12 +531,32 @@ class StationScene(Scene):
             if row.stat:
                 th.text(surf, row.stat[0], (card.x + 22, card.bottom - 106), 2, c["dim"])
                 th.text(surf, row.stat[1], (card.right - 22, card.bottom - 106), 2, c["good"], "topright")
-            if row.verb and row.action:
+            if touch:                                 # phones: big buttons to tap, no keys
                 label = row.verb + (f"  {row.cost:,} cr" if row.cost and row.cost > 0 else "")
-                th.prompt(surf, (card.centerx, card.bottom - 40), "E", label)
-            if row.alt:
-                th.text(surf, "X  sell", (card.right - 22, card.bottom - 74), 2, c["dim"], "topright")
+                both = bool(row.alt) and bool(row.verb and row.action)
+                w = (card.w - 54) // 2 if both else card.w - 44
+                if row.verb and row.action:
+                    ar = pygame.Rect(card.x + 22, card.bottom - 70, w, 52)
+                    th.plate(surf, ar, gold=True)
+                    th.text(surf, label, ar.center, 2, c["accent"], "center")
+                    self._touch_rects["act"] = ar
+                if row.alt:
+                    sr = pygame.Rect(card.right - 22 - w, card.bottom - 70, w, 52)
+                    th.plate(surf, sr)
+                    th.text(surf, "Sell", sr.center, 2, c["text"], "center")
+                    self._touch_rects["alt"] = sr
+            else:
+                if row.verb and row.action:
+                    label = row.verb + (f"  {row.cost:,} cr" if row.cost and row.cost > 0 else "")
+                    th.prompt(surf, (card.centerx, card.bottom - 40), "E", label)
+                if row.alt:
+                    th.text(surf, "X  sell", (card.right - 22, card.bottom - 74), 2, c["dim"], "topright")
         # footer
+        if touch:
+            th.text(surf, "tap a tab  ·  tap an item, then its button  ·  swipe to scroll",
+                    (g.x + 112, g.bottom + 2), 2, c["dim"], "midleft")
+            del f
+            return
         fx = g.x
         for key, label in (("←", "Tabs"), ("↑", "Select"), ("E", "Use"), ("Q", "Undock")):
             r = th.key(surf, (fx + 112, g.bottom + 2), key)

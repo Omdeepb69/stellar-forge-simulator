@@ -486,3 +486,61 @@ def test_cutscenes_advance_on_tap(game):
     game.touch.handle_event(_finger(pygame.FINGERDOWN, 600, 300, 3))
     game.step(0.016)
     assert cs.t >= 1.0 > t0                       # jumped to the first line
+
+
+def test_station_on_a_phone_undock_and_buy_buttons(game):
+    """No Q key on a phone: the station has an Undock button, and a tap selects (the card's button buys)."""
+    from stellar_forge.scenes.station import StationScene
+    _touch_game(game)
+    game.launch(game.scenes.top.planet)
+    run(game, 0.6)
+    game.dialogue.queue.clear()
+    body = next(b for sec in game.space.sectors for b in sec.stations)
+    sc = StationScene(game, body)
+    game.scenes.push(sc)
+    game.screen = pygame.Surface((1280, 720))
+    game.step(0.016)
+    rects = sc._touch_rects
+    assert rects["undock"] is not None and rects["act"] is not None
+    credits = game.state.credits
+    sc._set_tab(1)
+    game.step(0.016)
+    rows = sc.rows()
+    r = dict(sc._row_rects(len(rows)))[1]
+    sc.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=r.center))
+    assert sc.index == 1 and game.state.credits == credits          # selecting never buys
+    u = sc._touch_rects["undock"]
+    sc.handle_event(pygame.event.Event(pygame.MOUSEBUTTONDOWN, button=1, pos=u.center))
+    game.step(0.016)
+    assert game.scenes.top is not sc
+
+
+def test_no_keyboard_keys_drawn_on_phones(game):
+    from stellar_forge.ui import hud
+    from stellar_forge.ui.touchtext import on_screen
+    hud.TOUCH_UI = True
+    try:
+        assert on_screen("Restores pilot HP on foot when you press [H].") == \
+            "Restores pilot HP on foot when you tap your vitals."
+        assert on_screen("Left/Right choose  ·  Enter select  ·  Esc back") == "tap a world"
+        assert on_screen("Plain words") == "Plain words"
+    finally:
+        hud.TOUCH_UI = False
+    assert on_screen("press [H]") == "press [H]"                       # PC: untouched
+
+
+def test_canvas_refits_when_the_phone_window_grows(game, monkeypatch):
+    """Android hides the status bar after start-up: the picture must re-fit, never keep black bars."""
+    from stellar_forge import config
+    from stellar_forge.ui import hud
+    monkeypatch.setattr(config, "SCREEN_W", config.SCREEN_W)            # restored after the test
+    game._display = pygame.Surface((2400, 1010))                       # before the status bar hid
+    monkeypatch.setattr(pygame.display, "get_window_size", lambda: (2400, 1080))
+    monkeypatch.setattr(pygame.display, "get_surface", lambda: pygame.Surface((2400, 1080)))
+    game._sync_display()
+    assert game._display.get_size() == (2400, 1080)
+    assert config.SCREEN_W == 1600 and game.screen.get_size() == (1600, 720)
+    assert game._viewport() == (0, 0, 2400, 1080)                       # fills the whole screen
+    game.step(0.016)
+    monkeypatch.undo()
+    hud.refresh_layout()

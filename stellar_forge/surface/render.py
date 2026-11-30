@@ -263,7 +263,8 @@ class WorldPainter:
         r, g, b, a = LIQUIDS[t.liquid]["color"]
         body = (r, g, b, max(150, a))
         hi = (min(255, r + 80), min(255, g + 80), min(255, b + 80), 230)
-        layer.fill((0, 0, 0, 0))
+        y0 = max(0, int(ly) - 4 * ART - 4)            # only the rows the liquid can reach
+        layer.fill((0, 0, 0, 0), (0, y0, config.SCREEN_W, config.SCREEN_H - y0))
         step = 4 * ART
         x0 = int(ox // step * step)
         H = config.SCREEN_H
@@ -276,4 +277,4 @@ class WorldPainter:
                 layer.fill(hi, (wx - ox, top, step, ART))
                 if (wx // step + int(clock * 3)) % 7 == 0:
                     layer.fill(hi, (wx - ox + ART, top + 3 * ART, ART * 2, ART))
-        surf.blit(layer, (0, 0))
+        surf.blit(layer, (0, y0), (0, y0, config.SCREEN_W, config.SCREEN_H - y0))

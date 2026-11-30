@@ -18,7 +18,10 @@ from ..ui.text import text
 from .menus import credits_lines, fmt_time
 from ..core.assets import rot as _rot
 
-CENTER = Vector2(config.SCREEN_W / 2, config.SCREEN_H / 2 - 20)
+def _center() -> Vector2:
+    """The middle of the screen, from the live screen size."""
+    return Vector2(config.SCREEN_W / 2, config.SCREEN_H / 2 - 20)
+
 SHARD_START, SHARD_GAP = 2.0, 1.1
 IGNITE = SHARD_START + SHARD_GAP * 5 + 1.2
 BIRTH = IGNITE + 1.6
@@ -71,7 +74,7 @@ class EndingScene(Scene):
 
     def _socket(self, k: int, spin: float) -> Vector2:
         a = math.radians(-90 + k * 72 - spin)
-        return CENTER + Vector2(math.cos(a), math.sin(a)) * 130
+        return _center() + Vector2(math.cos(a), math.sin(a)) * 130
 
     def handle_event(self, e) -> None:
         if e.type != pygame.KEYDOWN or e.key not in (pygame.K_RETURN, pygame.K_SPACE, pygame.K_ESCAPE):
@@ -101,7 +104,7 @@ class EndingScene(Scene):
             self.game.audio.play("warp", 1.0)
             for _ in range(160):
                 v = Vector2(1, 0).rotate(random.uniform(0, 360)) * random.uniform(100, 600)
-                self.particles.emit(CENTER.x, CENTER.y, v.x, v.y, random.uniform(0.8, 2.0), random.uniform(3, 7),
+                self.particles.emit(_center().x, _center().y, v.x, v.y, random.uniform(0.8, 2.0), random.uniform(3, 7),
                                     random.choice([(255, 220, 150), (140, 230, 255), (255, 255, 255)]), drag=1.2,
                                     glow=True)
         if self.ending == "destroy":
@@ -109,16 +112,16 @@ class EndingScene(Scene):
                 self.shattered = True
                 self.flash = 1.0
                 self.game.audio.play("explosion", 1.0)
-                self.particles.explosion(CENTER.x, CENTER.y, 4.0)
+                self.particles.explosion(_center().x, _center().y, 4.0)
                 for _ in range(200):
                     v = Vector2(1, 0).rotate(random.uniform(0, 360)) * random.uniform(150, 900)
-                    self.particles.emit(CENTER.x, CENTER.y, v.x, v.y, random.uniform(1.0, 2.5), random.uniform(3, 8),
+                    self.particles.emit(_center().x, _center().y, v.x, v.y, random.uniform(1.0, 2.5), random.uniform(3, 8),
                                         random.choice([(255, 200, 120), (255, 255, 255), (160, 150, 140)]), drag=0.8)
         elif self.t > BIRTH and random.random() < 0.6:
             a = random.uniform(0, math.tau)
             r = random.uniform(260, 420)
-            p = CENTER + Vector2(math.cos(a), math.sin(a)) * r
-            v = (CENTER - p) * 0.9
+            p = _center() + Vector2(math.cos(a), math.sin(a)) * r
+            v = (_center() - p) * 0.9
             self.particles.emit(p.x, p.y, v.x, v.y, 1.0, random.uniform(2, 4),
                                 random.choice([(120, 200, 255), (160, 255, 190), (255, 240, 200)]), glow=True)
         if self.t >= CREDITS_AT:
@@ -142,32 +145,32 @@ class EndingScene(Scene):
             for i in range(3):
                 r = (k * 420 - i * 90)
                 if 0 < r < 1400:
-                    pygame.draw.circle(surf, (255, 200, 140), CENTER, r, max(1, int(6 - k * 2)))
+                    pygame.draw.circle(surf, (255, 200, 140), _center(), r, max(1, int(6 - k * 2)))
             for j in range(10):
                 a = j * 0.63
                 d = 60 + k * (120 + j * 25)
                 piece = self.gate.subsurface(gate_piece(self.gate, j))
                 img = _rot(piece, k * (40 + j * 11), 1.0)
                 img.set_alpha(int(max(0, 255 - k * 50)))
-                surf.blit(img, img.get_rect(center=CENTER + Vector2(math.cos(a), math.sin(a)) * d))
+                surf.blit(img, img.get_rect(center=_center() + Vector2(math.cos(a), math.sin(a)) * d))
         elif self.t > BIRTH:
             k = min(1.0, (self.t - BIRTH) / 4.0)
             ease = 1 - (1 - k) ** 3
             size = int(20 + ease * 360)
             g = glow(max(8, int(size * 0.9)) // 4 * 4, (90, 170, 255), 0.6 * ease)
-            surf.blit(g, g.get_rect(center=CENTER), special_flags=pygame.BLEND_ADD)
+            surf.blit(g, g.get_rect(center=_center()), special_flags=pygame.BLEND_ADD)
             k = max(1 / 8, round(size / self.earth.get_width() * 8) / 8) if size < self.earth.get_width() else \
                 max(1, round(size / self.earth.get_width()))
             img = pygame.transform.scale(self.earth, (int(self.earth.get_width() * k), int(self.earth.get_height() * k)))
-            surf.blit(img, img.get_rect(center=CENTER))
+            surf.blit(img, img.get_rect(center=_center()))
         if fade_gate > 0:
             power = 0.25 + 0.15 * self.arrived + (0.6 if self.ignited else 0)
             g = glow(int(160 + 120 * power) // 4 * 4, (255, 190, 100), min(1.0, power))
-            surf.blit(g, g.get_rect(center=CENTER), special_flags=pygame.BLEND_ADD)
+            surf.blit(g, g.get_rect(center=_center()), special_flags=pygame.BLEND_ADD)
             gate = _rot(self.gate, spin, 1.25)
             if fade_gate < 1:
                 gate.set_alpha(int(255 * fade_gate))
-            surf.blit(gate, gate.get_rect(center=CENTER))
+            surf.blit(gate, gate.get_rect(center=_center()))
             for k, b in enumerate(SHARD_BIOMES):
                 target = self._socket(k, spin)
                 arrive_t = SHARD_START + SHARD_GAP * (k + 1)
@@ -177,7 +180,7 @@ class EndingScene(Scene):
                 if self.t < arrive_t:
                     f = 1 - (arrive_t - self.t) / SHARD_GAP
                     f = f * f * (3 - 2 * f)
-                    start = CENTER + Vector2(0, -520).rotate(k * 72 + 20)
+                    start = _center() + Vector2(0, -520).rotate(k * 72 + 20)
                     pos = start.lerp(target, f)
                 else:
                     pos = target

@@ -28,13 +28,24 @@ LIQUID = {"hull": (214, 64, 56), "shield": (90, 150, 255), "fuel": (246, 170, 50
           "jet": (60, 170, 232)}
 
 
+_ICONS: dict = {}
+
+
 def icon(game, name: str, size: int = 28):
+    """A UI icon at ``size`` px (cached: the HUD and touch buttons ask for these every frame)."""
+    key = (name, size)
+    hit = _ICONS.get(key)
+    if hit is not None:
+        return hit
     th = theme()
     ic = th.icons.get(name) or th.icons.get({"credits": "coin", "kill": "kill", "planet": "planet"}.get(name, ""))
     if ic is None:
-        return game.assets.image(f"generated/ui/icons/{name}.png", size=(size, size))
-    if ic.get_width() != size:
+        ic = game.assets.image(f"generated/ui/icons/{name}.png", size=(size, size))
+    elif ic.get_width() != size:
         ic = pygame.transform.scale(ic, (size, size))
+    if len(_ICONS) > 400:
+        _ICONS.clear()
+    _ICONS[key] = ic
     return ic
 
 

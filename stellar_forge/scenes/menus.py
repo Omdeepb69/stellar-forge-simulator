@@ -315,6 +315,9 @@ class TitleScene(Scene):
         self.menu = Menu(items, 262, self.game, 340, x=88)
         self.menu.ROW = 52 if len(items) <= 7 else (46 if len(items) == 8 else 43)
 
+    def on_canvas_resize(self) -> None:
+        self.backdrop = Backdrop(self.game)       # repaint the vista at the phone's real width
+
     def on_enter(self) -> None:
         self.game.dialogue.queue.clear()
         self.game.dialogue.on_done.clear()

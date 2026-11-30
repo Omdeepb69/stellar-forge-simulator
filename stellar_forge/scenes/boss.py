@@ -25,7 +25,13 @@ from ..ui.text import bar, panel, text
 
 CRITICAL = 3.0                       # seconds between the killing blow and the Warlord's final blast
 FLOOR = config.SCREEN_H - 80        # the original arena: an 80 px metal floor along the bottom
-LEFT, RIGHT = 50, config.SCREEN_W - 50
+LEFT = 50
+
+
+def _right() -> int:
+    """The arena's right wall, from the live screen width (phones are wider than 1280)."""
+    return config.SCREEN_W - 50
+
 
 
 class _StillCamera(SideCamera):
@@ -82,7 +88,7 @@ class Minion:
                 self.base.x = self.pos.x
         else:
             self.base.x += math.sin(self.t * 0.7) * 60 * dt
-            self.base.x = max(LEFT + 40, min(RIGHT - 40, self.base.x))
+            self.base.x = max(LEFT + 40, min(_right() - 40, self.base.x))
             target = Vector2(self.base.x + math.sin(self.t * 1.7) * 50, self.base.y + math.sin(self.t * 2.3) * 30)
             self.pos += (target - self.pos) * min(1.0, dt * 3)
             self.fire -= dt
@@ -207,7 +213,7 @@ class BossScene(Scene):
             st.pilot_hp = max(st.pilot_hp, 1)                  # nothing kills you after the killing blow
         for x, y, vx, *_power in p.update(dt, keys, enabled=alive):
             self.bolts.append([x, y, vx, 1.2])
-        p.x = max(LEFT, min(RIGHT, p.x))
+        p.x = max(LEFT, min(_right(), p.x))
         self.particles.update(dt)
         self.floaters.update(dt)
         self.boss_flash = max(0.0, self.boss_flash - dt)
@@ -303,7 +309,7 @@ class BossScene(Scene):
                 self.orbs.append(Orb(origin, d * speed * 0.7, "boss", 16, self.img_orb_big))
         else:
             for i in range(8):
-                x = random.uniform(LEFT, RIGHT)
+                x = random.uniform(LEFT, _right())
                 self.orbs.append(Orb((x, -20 - i * 60), (0, speed), "boss", 16, self.img_orb_big))
         self.game.audio.play("enemy_laser", 0.6)
 
@@ -354,13 +360,13 @@ class BossScene(Scene):
             self.boss_vy += 1600 * dt
             self.boss_pos.y += self.boss_vy * dt
             self.boss_pos.x += self._leap_vx * dt
-            self.boss_pos.x = max(LEFT + 60, min(RIGHT - 60, self.boss_pos.x))
+            self.boss_pos.x = max(LEFT + 60, min(_right() - 60, self.boss_pos.x))
             if self.boss_pos.y >= ground_y and self.boss_vy > 0:
                 self.boss_pos.y = ground_y
                 self._land_impact()
                 self._set("recover")
         if s in ("walk", "windup", "recover"):
-            self.boss_pos.x = max(LEFT + 60, min(RIGHT - 60, self.boss_pos.x))
+            self.boss_pos.x = max(LEFT + 60, min(_right() - 60, self.boss_pos.x))
         # body contact
         body = pygame.Rect(0, 0, 110, 150)
         body.center = self.boss_pos
@@ -406,7 +412,7 @@ class BossScene(Scene):
                 self.particles.emit(w[0] - w[1] * 26, FLOOR - 6, -w[1] * random.uniform(10, 50),
                                     -random.uniform(20, 70), random.uniform(0.4, 0.9), random.uniform(3, 6),
                                     (96, 90, 96), drag=2)
-        self.waves = [w for w in self.waves if w[2] > 0 and LEFT - 40 < w[0] < RIGHT + 40]
+        self.waves = [w for w in self.waves if w[2] > 0 and LEFT - 40 < w[0] < _right() + 40]
         for im in self.impacts:
             im[1] += dt
         self.impacts = [im for im in self.impacts if im[1] < 0.6]
@@ -461,7 +467,7 @@ class BossScene(Scene):
                     b[3] = 0
                     vulnerable = self.phase == 3 and self.boss_state == "recover"
                     self._damage_boss(0.5 if vulnerable else 0.25 if self.phase == 2 else 0.15)
-        self.bolts = [b for b in self.bolts if b[3] > 0 and LEFT - 50 < b[0] < RIGHT + 50]
+        self.bolts = [b for b in self.bolts if b[3] > 0 and LEFT - 50 < b[0] < _right() + 50]
         self.minions = [m for m in self.minions if m.alive]
 
     def _melee(self) -> None:

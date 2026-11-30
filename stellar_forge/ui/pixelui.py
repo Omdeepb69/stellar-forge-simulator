@@ -215,7 +215,8 @@ class Theme:
         return pygame.Rect(rect).inflate(-2 * (pad or b), -2 * (pad or b))
 
     def text(self, surf, msg, pos, scale=2, color=None, anchor="topleft", outline=False):
-        return pixelfont.draw(surf, msg, pos, scale, color or self.c["text"], anchor,
+        from .touchtext import on_screen                 # phones: never show keyboard keys
+        return pixelfont.draw(surf, on_screen(str(msg)), pos, scale, color or self.c["text"], anchor,
                               outline=(8, 8, 14) if outline else None)
 
     def button(self, surf, rect, label, selected=False, right=None, right_color=None, icon=None):

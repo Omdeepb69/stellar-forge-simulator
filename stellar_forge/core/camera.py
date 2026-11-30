@@ -18,8 +18,16 @@ def world_scale(cam, base: float) -> float:
 
 
 class SpaceCamera:
-    def __init__(self, w: int = config.SCREEN_W, h: int = config.SCREEN_H):
-        self.w, self.h = w, h
+    @property
+    def w(self) -> int:
+        return self._w or config.SCREEN_W
+
+    @property
+    def h(self) -> int:
+        return self._h or config.SCREEN_H
+
+    def __init__(self, w: int | None = None, h: int | None = None):
+        self._w, self._h = w, h                     # None: follow the live screen size (phones resize)
         self.pos = Vector2()
         self.zoom = 0.6
         self.target_zoom = 0.6
@@ -67,8 +75,16 @@ class SpaceCamera:
 class SideCamera:
     """Smooth follow camera for platforming scenes (no zoom)."""
 
-    def __init__(self, w: int = config.SCREEN_W, h: int = config.SCREEN_H):
-        self.w, self.h = w, h
+    @property
+    def w(self) -> int:
+        return self._w or config.SCREEN_W
+
+    @property
+    def h(self) -> int:
+        return self._h or config.SCREEN_H
+
+    def __init__(self, w: int | None = None, h: int | None = None):
+        self._w, self._h = w, h                     # None: follow the live screen size (phones resize)
         self.x = 0.0
         self.y = 0.0
         self.shake = 0.0
