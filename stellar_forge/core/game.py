@@ -47,6 +47,8 @@ class Game:
             # ratio by adjusting logical SCREEN_W (keeping SCREEN_H=720) so there are
             # zero black bars, then scale-blit cleanly onto the native display surface.
             self._display = pygame.display.set_mode((0, 0))
+            from . import android
+            android.edge_to_edge()             # claim the notch area + immersive full screen
             dw, dh = self._display.get_size()
             if dw > 0 and dh > 0:
                 config.SCREEN_W = self._canvas_width(dw, dh)
@@ -613,6 +615,11 @@ class Game:
             elif event.type in (getattr(pygame, "APP_WILLENTERBACKGROUND", -1), getattr(pygame, "WINDOWFOCUSLOST", -2)) \
                     and self.touch.enabled:
                 self._on_background()
+                continue
+            elif event.type in (getattr(pygame, "APP_DIDENTERFOREGROUND", -3), getattr(pygame, "WINDOWFOCUSGAINED", -4)) \
+                    and config.IS_ANDROID:
+                from . import android
+                android.edge_to_edge()             # Android drops immersive mode while we're away
                 continue
             elif event.type == pygame.KEYDOWN and event.key == pygame.K_F3:
                 self.settings.show_fps = not self.settings.show_fps

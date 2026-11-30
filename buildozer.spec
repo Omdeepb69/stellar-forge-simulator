@@ -8,14 +8,14 @@ source.include_patterns = assets/**
 source.exclude_dirs = tests,docs,.git,.github,stella,saves,__pycache__,.mypy_cache,.pytest_cache,.buildozer,bin,p4a_recipes
 source.exclude_patterns = *.pyc,*.pyo
 
-version = 0.1.24
+version = 0.1.25
 
 requirements = python3,pygame==2.5.2,numpy,pyjnius,android
 
 orientation = landscape, landscape-reverse
 fullscreen = 1
-# draw into the camera notch / cutout area too, so no black strip is left there
-android.display_cutout = shortEdges
+# (the notch / cutout area is claimed at runtime: stellar_forge/core/android.py edge_to_edge();
+#  python-for-android v2024.01.21 has no --display-cutout option)
 
 # Android permissions (INTERNET for multiplayer)
 android.permissions = INTERNET,VIBRATE,ACCESS_NETWORK_STATE,ACCESS_WIFI_STATE,CHANGE_WIFI_MULTICAST_STATE

@@ -37,6 +37,41 @@ def screen_mm(display_px: tuple[int, int]) -> float:
     return PHONE_SHORT_SIDE_MM
 
 
+def edge_to_edge() -> None:
+    """Use the whole screen: draw into the camera notch / cutout (Android 9+) and hide the status
+    and navigation bars in sticky immersive mode. Runs on Android's UI thread; the game re-fits
+    its canvas when the window grows (Game._sync_display)."""
+    if not config.IS_ANDROID:
+        return
+    try:
+        from android.runnable import run_on_ui_thread  # type: ignore[import]
+        from jnius import autoclass  # type: ignore[import]
+    except Exception:
+        return
+
+    @run_on_ui_thread
+    def apply():
+        try:
+            window = _activity().getWindow()
+            Build = autoclass("android.os.Build$VERSION")
+            if Build.SDK_INT >= 28:
+                params = window.getAttributes()
+                params.layoutInDisplayCutoutMode = 1          # LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                window.setAttributes(params)
+            View = autoclass("android.view.View")
+            flags = (View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                     | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                     | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY)
+            window.getDecorView().setSystemUiVisibility(flags)
+        except Exception as exc:                          # never let this stop the game
+            print(f"[android] edge_to_edge: {exc}")
+
+    try:
+        apply()
+    except Exception:
+        pass
+
+
 def vibrate(ms: int) -> None:
     """A short haptic tick (needs the VIBRATE permission)."""
     global _vibrator
