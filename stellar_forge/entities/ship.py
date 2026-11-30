@@ -92,12 +92,15 @@ class PlayerShip:
             st.fuel = max(0.0, st.fuel - burn * dt)
             self.thrusting, self.boosting = True, ctl.boost
             self._exhaust(particles, ctl.boost)
-        elif ctl.match and has_fuel and match_vel is not None:
+        elif ctl.match and match_vel is not None:
+            # the brakes always work, even on an empty tank (they sip fuel while there is some),
+            # so running dry can never leave you drifting helplessly
             rel = match_vel - self.vel
             if rel.length() > 2:
                 a = rel.normalize() * min(st.thrust * 1.2, rel.length() / max(dt, 1e-3))
                 acc += a
-                st.fuel = max(0.0, st.fuel - config.SHIP_FUEL_BURN * 0.8 * dt * min(1, a.length() / st.thrust))
+                if has_fuel:
+                    st.fuel = max(0.0, st.fuel - config.SHIP_FUEL_BURN * 0.8 * dt * min(1, a.length() / st.thrust))
                 if random.random() < 0.5:
                     self._puff(particles, -a)
         self.vel += acc * dt

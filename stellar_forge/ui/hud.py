@@ -80,7 +80,6 @@ def center_gap() -> tuple[int, int]:
 
 def begin_frame() -> None:
     _LABELS.clear()
-    TAP_ZONES.clear()
     LAYOUT["center_top"] = max(70, TOUCH["top"] + 10)
     LAYOUT["right_bottom"] = 120
 
@@ -114,6 +113,10 @@ def _vitals(surf, game, portrait, gauges, on_foot: bool = False) -> pygame.Rect:
     LAYOUT["left_bottom"] = p.bottom
     if on_foot and TOUCH_UI:
         TAP_ZONES["heal"] = pygame.Rect(p)           # tap your vitals to use a medkit
+        st = game.state
+        if st.medkits > 0 and st.pilot_hp < st.max_pilot_hp * 0.95 and (pygame.time.get_ticks() // 450) % 2:
+            ic = icon(game, "medkit", 28)            # a blinking medkit: "tap here to heal"
+            surf.blit(ic, ic.get_rect(topright=(p.right - 10, p.y + 8)))
     return p
 
 
@@ -183,6 +186,8 @@ def relic_slots(surf, game) -> None:
     th = theme()
     w = 20 + 3 * 40 + (5 * 32 + 12 if st.boss_defeated else 0)
     r = th.plate(surf, (config.SCREEN_W - M - w, M, w, 48))
+    if TOUCH_UI:
+        TAP_ZONES["relics"] = pygame.Rect(r)
     x = r.x + 10
     for b in RELIC_BIOMES:
         img = th.icons.get(f"key_{b}") or th.icons["key"]
@@ -210,6 +215,8 @@ def location(surf, label: str, info: str | None = None) -> pygame.Rect:
     w = min(RIGHT_W, max(200, th.fit(label) + 16))
     y = LAYOUT["right_bottom"] + 8
     r = th.nameplate(surf, (config.SCREEN_W - M - w, y, w, 36), label)
+    if TOUCH_UI:
+        TAP_ZONES["location"] = pygame.Rect(r)
     bottom = r.bottom
     if info:
         t = text(surf, fit(info, RIGHT_W), (config.SCREEN_W - M - 4, r.bottom + 6), 13, th.c["dim"],
@@ -249,12 +256,9 @@ def objective(surf, game) -> None:
     cl = corps_line(game)
     if cl:
         extra.append((cl, (255, 190, 90)))
-    if TOUCH_UI and not OBJECTIVE["expanded"]:
-        # phones: just the chapter and the objective; side jobs fold away (tap the card)
-        more = len(extra)
-        rows = rows[:3]
-        if more:
-            rows.append((f"+ {more} more  (tap)", th.c["dim"], False))
+    if TOUCH_UI:
+        # phones: the chapter, the objective and the most pressing side job (tap the card: Logbook)
+        rows = rows[:3] + [(fit(msg, inner - 18), col, True) for msg, col in extra[:1]]
     else:
         rows += [(fit(msg, inner - 18), col, True) for msg, col in extra]
     y = LAYOUT["left_bottom"] + 8
@@ -272,6 +276,8 @@ def objective(surf, game) -> None:
     LAYOUT["left_bottom"] = y + h
     if TOUCH_UI:
         TAP_ZONES["objective"] = pygame.Rect(x, y, w, h)
+        ic = icon(game, "book", 24)                     # phones: this card opens the Logbook
+        surf.blit(ic, ic.get_rect(topright=(x + w - 8, y + 6)))
 
 
 def edge_arrow(surf, screen_pos, color, label: str, dist: float | None = None) -> None:

@@ -38,7 +38,7 @@ MENU_ICONS = {"Continue": "play", "New Game": "plus", "Load Game": "folder", "Lo
               "Save game": "folder", "Controls": "gear", "Save & quit to title": "door", "Launch": "play",
               "Random seed": "plus", "Back": "door", "Title screen": "door", "New game": "plus",
               "Continue from last save": "play", "Host Co-op": "star", "Join Co-op": "plus",
-              "Disconnect": "door", "World settings": "gear"}
+              "Disconnect": "door", "World settings": "gear", "Hail Survey Corps": "scanner"}
 
 
 class Menu:
@@ -302,10 +302,8 @@ class TitleScene(Scene):
     def _build_menu(self):
         items = []
         if self.save:
-            items.append(("Continue", self._continue, "Resume your voyage"))
+            items.append(("Continue", self._continue, "Pick a world to continue"))
         items.append(("New Game", self._new, "Start a fresh galaxy in any of 3 slots"))
-        if any(slot_path(i).exists() for i in range(SLOTS)):
-            items.append(("Load Game", self._load, "Pick one of your save slots"))
         if self.save and self.save.forge_restored:
             items.append(("New Game +", self._ng_plus, "New galaxy, harder foes, keep your gear"))
         items += [("Logbook", self._logbook, "Achievements, codex and stats"),
@@ -331,16 +329,17 @@ class TitleScene(Scene):
         self.menu.index = min(idx, len(self.menu.items) - 1)
 
     def _continue(self):
-        if self.latest:
+        """Choose which world to continue; the one played most recently is already selected."""
+        latest = next((i for i in range(SLOTS) if slot_path(i) == self.latest), None)
+        if latest is None and self.latest:              # an old save outside the three slots
             self.game.select_save(self.latest)
-        if not self.game.continue_game():
-            self.game.toasts.add("Save file could not be read", config.UI_DANGER)
+            if not self.game.continue_game():
+                self.game.toasts.add("Save file could not be read", config.UI_DANGER)
+            return
+        self.game.scenes.push(SlotScene(self.game, "load", index=latest))
 
     def _new(self):
         self.game.scenes.push(SlotScene(self.game, "new"))
-
-    def _load(self):
-        self.game.scenes.push(SlotScene(self.game, "load"))
 
     def _ng_plus(self):
         if self.latest:
@@ -739,10 +738,10 @@ class SlotScene(Scene):
     is_overlay = True
     menu = True
 
-    def __init__(self, game, mode: str):
+    def __init__(self, game, mode: str, index: int | None = None):
         super().__init__(game)
         self.mode = mode
-        self.index = min(game.settings.last_slot, SLOTS - 1)
+        self.index = min(game.settings.last_slot if index is None else index, SLOTS - 1)
         self.saves = [GameState.load(slot_path(i)) if slot_path(i).exists() else None for i in range(SLOTS)]
 
     def _rects(self):
@@ -808,7 +807,8 @@ class SlotScene(Scene):
     def draw(self, surf) -> None:
         from ..systems.quests import CHAPTERS
         veil(surf, 225)
-        title = {"new": "CHOOSE A SLOT", "load": "LOAD GAME", "host": "HOST CO-OP  ·  CHOOSE A WORLD"}[self.mode]
+        title = {"new": "CHOOSE A SLOT", "load": "CONTINUE  ·  CHOOSE A WORLD",
+                 "host": "HOST CO-OP  ·  CHOOSE A WORLD"}[self.mode]
         text(surf, title, (config.SCREEN_W // 2, 245), 30, GOLD, bold=True, anchor="center")
         for i, (r, st) in enumerate(zip(self._rects(), self.saves)):
             sel = i == self.index
@@ -937,15 +937,12 @@ class SettingsScene(Scene):
             rows += [("Show FPS", "On" if s.show_fps else "Off", "show_fps"),
                      ("Colour-blind signals", "On" if s.colorblind else "Off", "colorblind"),
                      ("Touch controls...", "", "touch")]
-        else:
+        else:                                      # PC: no touch options at all
             rows += [("Fullscreen", "On" if s.fullscreen else "Off", "fullscreen"),
                      ("Control hints", "On" if s.show_hints else "Off", "show_hints"),
                      ("Show FPS", "On" if s.show_fps else "Off", "show_fps"),
                      ("Colour-blind signals", "On" if s.colorblind else "Off", "colorblind"),
-                     ("Touch controls", "On" if s.touch_controls else "Off", "touch_controls")]
-            if s.touch_controls:
-                rows.append(("Touch controls...", "", "touch"))
-            rows += [("Rebind controls...", "", "keys"), ("Controls reference", "", "ref")]
+                     ("Rebind controls...", "", "keys"), ("Controls reference", "", "ref")]
         return rows + [("Back", "", "back")]
 
     def _change(self, key: str, d: int) -> None:
@@ -958,7 +955,7 @@ class SettingsScene(Scene):
             s.shake = vals[(i + d) % 3]
         elif key == "fullscreen":
             self.game.toggle_fullscreen()
-        elif key in ("show_hints", "show_fps", "colorblind", "touch_controls"):
+        elif key in ("show_hints", "show_fps", "colorblind"):
             setattr(s, key, not getattr(s, key))
         elif key == "keys":
             self.game.scenes.push(KeybindScene(self.game))
@@ -1203,6 +1200,11 @@ class PauseScene(Scene):
             items.append(("Save game", self._save))
         if game.net is not None:
             items.append(("Disconnect", self._disconnect))
+        below = game.scenes.top
+        if game.touch.active and type(below).__name__ == "SpaceScene" and game.state is not None:
+            from ..systems.corps import has_contact
+            if has_contact(game.state):          # phones: the Corps channel lives here, not on a button
+                items.append(("Hail Survey Corps", self._hail))
         if game.state is not None and (game.net is None or game.net.is_host):
             items.append(("World settings", self._world_settings))
         items += [("Settings", self._settings), ("Save & quit to title", self._title)]
@@ -1228,6 +1230,10 @@ class PauseScene(Scene):
     def _world_settings(self):
         st = self.game.state
         self.game.scenes.push(WorldSettingsScene(self.game, st.world, creating=False, title=st.display_name))
+
+    def _hail(self):
+        self.game.scenes.pop()
+        self.game.space.corps.hail()
 
     def _disconnect(self):
         self.game.stop_multiplayer()

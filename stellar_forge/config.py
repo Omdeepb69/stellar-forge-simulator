@@ -21,6 +21,9 @@ def _is_android() -> bool:
     return bool(os.environ.get("ANDROID_ARGUMENT") or os.environ.get("P4A_BOOTSTRAP"))
 
 IS_ANDROID = _is_android()
+# The touch controls exist only in the Android build. Developers can preview them on a PC
+# with STELLAR_FORCE_TOUCH=1; nothing in the PC settings can switch them on.
+FORCE_TOUCH = os.environ.get("STELLAR_FORCE_TOUCH") == "1"
 
 if IS_ANDROID:
     # python-for-android: assets are bundled alongside stellar_forge/ (PROJECT_DIR/assets),

@@ -632,7 +632,11 @@ class SurfaceScene(Scene):
         t = self.terrain
         # landed rocket
         rx = 0
-        surf.blit(self.rocket_img, self.rocket_img.get_rect(midbottom=(rx - ox, t.height(rx) - oy + 6)))
+        rr = self.rocket_img.get_rect(midbottom=(rx - ox, t.height(rx) - oy + 6))
+        surf.blit(self.rocket_img, rr)
+        if self.game.touch.active and abs(self.pilot.x - rx) < 300:
+            from ..ui import hud
+            hud.TAP_ZONES["rocket"] = rr.inflate(20, 20)      # phones: tap your rocket for the outpost
         sh = t.stronghold_x
         if sh is not None and self.stronghold_img is not None:
             gy = t.height(sh) - oy

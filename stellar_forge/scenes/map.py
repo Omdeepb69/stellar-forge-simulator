@@ -60,6 +60,10 @@ class MapScene(Scene):
             if Vector2(e.pos).distance_to(self._down) < slop:
                 if e.button == 1 and self._close_btn and self._close_btn.collidepoint(e.pos):
                     self.game.scenes.pop()
+                elif e.button == 1 and getattr(self, "_fly_btn", None) and self._fly_btn.collidepoint(e.pos):
+                    self.game.scenes.pop()
+                    if self.space.autopilot is None:
+                        self.space.toggle_autopilot()       # the waypoint comes first
                 elif e.button == 1 and self._clear_btn and self._clear_btn.collidepoint(e.pos):
                     self._clear_waypoint()
                 elif e.button == 1 and self._center_btn and self._center_btn.collidepoint(e.pos):
@@ -121,6 +125,12 @@ class MapScene(Scene):
             rx = self._close_btn.x - 10
         else:
             self._close_btn = None
+        self._fly_btn = None
+        if self.game.state.waypoint and touch:     # phones: autopilot to the waypoint from here
+            self._fly_btn = pygame.Rect(rx - 120, header.y + 7, 120, 32)
+            th.plate(surf, self._fly_btn, gold=True)
+            text(surf, "Fly there", self._fly_btn.center, 13, (255, 225, 140), bold=True, anchor="center")
+            rx = self._fly_btn.x - 10
         if self.game.state.waypoint:
             self._clear_btn = pygame.Rect(rx - 156, header.y + 7, 156, 32)
             th.plate(surf, self._clear_btn, gold=True)

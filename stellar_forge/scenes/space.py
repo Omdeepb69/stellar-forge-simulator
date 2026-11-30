@@ -324,6 +324,38 @@ class SpaceScene(Scene):
         c.thrust = abs(diff) < 22 and dv.length() > 25
         c.boost = c.thrust and dist > 30000 and st.fuel > st.max_fuel * 0.4
 
+    def body_at(self, screen_pos):
+        """The planet / station / wormhole / derelict under a point on screen (for taps), or None."""
+        cam, t = self.camera, self.t
+        best, best_d = None, None
+        for sec in self.sectors:
+            for b in sec.planets + sec.stations + sec.hazards + sec.wormholes + getattr(sec, "derelicts", []):
+                sx, sy = cam.to_screen(b.pos(t))
+                d = math.hypot(sx - screen_pos[0], sy - screen_pos[1])
+                reach = max(44.0, b.radius * cam.zoom + 22)
+                if d <= reach and (best_d is None or d < best_d):
+                    best, best_d = b, d
+        return best
+
+    def tap_body(self, screen_pos) -> bool:
+        """Phones: tap a body to target it; tap the targeted body again to fly there on autopilot."""
+        b = self.body_at(screen_pos)
+        if b is None:
+            return False
+        if b is self.target:
+            if self.autopilot is not None and self.autopilot[0] == b.name:
+                self.toggle_autopilot()                       # tapping it again stops the flight
+            else:
+                arrive = b.radius * 2.2 + 260 if b.kind == "planet" else 300
+                self.autopilot = (b.name, lambda b=b: b.pos(self.t), lambda b=b: b.vel(self.t), arrive)
+                self.game.toasts.add(f"Autopilot engaged: {b.name}", (140, 230, 255), 2)
+                self.game.audio.play("discover", 0.4)
+        else:
+            self.target = b
+            self.game.toasts.add(f"Target: {b.name}  -  tap again for autopilot", (200, 220, 255), 2.2)
+            self.game.audio.play("ui", 0.5)
+        return True
+
     def cycle_target(self) -> None:
         cands = []
         for sec in self.sectors:
@@ -1173,6 +1205,8 @@ class SpaceScene(Scene):
         for k in range(5):
             surf.fill((255, 255, 255), (int(cx + fwd.x * k * 3) // 2 * 2, int(cy + fwd.y * k * 3) // 2 * 2, 4, 4))
         surf.blit(big, rc)
-        lbl = text(surf, f"radar {rng / 1000:.0f}k", (cx, rc.bottom + 2), 13, th.c["dim"], anchor="midtop", outline=True)
+        lbl = text(surf, "tap: galaxy map" if self.game.touch.active else f"radar {rng / 1000:.0f}k",
+                   (cx, rc.bottom + 2), 13, th.c["dim"], anchor="midtop", outline=True)
         if self.game.touch.active:
             hud.LAYOUT["right_bottom"] = lbl.bottom
+            hud.TAP_ZONES["radar"] = rc.inflate(6, 6)       # phones: the radar opens the galaxy map

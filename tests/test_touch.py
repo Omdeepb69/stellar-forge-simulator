@@ -20,7 +20,7 @@ def _make_game():
     game.scenes.stack = [game.space]
     game.space.on_enter()
     game.dialogue.queue.clear()
-    game.settings.touch_controls = True
+    game.force_touch = True              # (tests only: on a real PC touch can never switch on)
     game.apply_settings()
     pygame.event.clear()
     return game
@@ -38,7 +38,7 @@ def _btn(game, bid):
 
 def _touch_game(game):
     pygame.event.clear()                 # keys posted by earlier tests must not leak in
-    game.settings.touch_controls = True
+    game.force_touch = True              # (tests only: on a real PC touch can never switch on)
     game.apply_settings()
     return game
 
@@ -130,16 +130,58 @@ class TestSpace:
         game.step(0.016)
         assert type(game.scenes.top).__name__ == "PauseScene"
 
-    def test_top_bar_buttons(self):
+    def test_only_a_pause_button_up_top(self):
         game = _make_game()
-        labels = [lbl for _k, lbl, _r in game.touch.top_pills()]
-        assert labels[:3] == ["MAP", "LOG", "SCAN"] and labels[-1] == "II" and "AUTO" in labels
-        assert "CORPS" not in labels                   # only once you've met the Corps
-        key, _l, rect = game.touch.top_pills()[0]
-        game.touch.handle_event(_finger(pygame.FINGERDOWN, rect.centerx, rect.centery, 7))
+        assert [lbl for _k, lbl, _r in game.touch.top_pills()] == ["II"]
+
+    def test_tapping_the_radar_opens_the_map(self):
+        game = _make_game()
+        game.screen = pygame.Surface((1280, 720))
+        game.step(0.016)
+        from stellar_forge.ui import hud
+        r = hud.TAP_ZONES["radar"]
+        game.touch.handle_event(_finger(pygame.FINGERDOWN, r.centerx, r.centery, 7))
         game.step(0.016)
         game.step(0.016)
         assert type(game.scenes.top).__name__ == "MapScene"
+
+    def test_tapping_the_objective_opens_the_logbook(self):
+        game = _make_game()
+        game.screen = pygame.Surface((1280, 720))
+        game.step(0.016)
+        from stellar_forge.ui import hud
+        r = hud.TAP_ZONES["objective"]
+        game.touch.handle_event(_finger(pygame.FINGERDOWN, r.centerx, r.centery, 7))
+        game.step(0.016)
+        game.step(0.016)
+        assert type(game.scenes.top).__name__ == "LogbookScene"
+
+    def test_tap_a_planet_to_target_then_again_for_autopilot(self):
+        game = _make_game()
+        sp = game.space
+        body = next(b for sec in sp.sectors for b in sec.planets)
+        sp.camera.pos = pygame.Vector2(body.pos(sp.t))          # it sits in the middle of the screen
+        x, y = sp.camera.to_screen(body.pos(sp.t))
+        for fid in (11, 12):
+            game.touch.handle_event(_finger(pygame.FINGERDOWN, x, y, fid))
+            game.touch.handle_event(_finger(pygame.FINGERUP, x, y, fid))
+            if fid == 11:
+                assert sp.target is body and sp.autopilot is None
+        assert sp.autopilot is not None and sp.autopilot[0] == body.name
+
+    def test_a_pinch_is_never_a_tap(self):
+        game = _make_game()
+        sp = game.space
+        sp.target = None
+        body = next(b for sec in sp.sectors for b in sec.planets)
+        sp.camera.pos = pygame.Vector2(body.pos(sp.t))          # it sits in the middle of the screen
+        x, y = sp.camera.to_screen(body.pos(sp.t))
+        t = game.touch
+        t.handle_event(_finger(pygame.FINGERDOWN, x, y, 5))
+        t.handle_event(_finger(pygame.FINGERDOWN, x + 200, y, 6))
+        t.handle_event(_finger(pygame.FINGERUP, x + 200, y, 6))
+        t.handle_event(_finger(pygame.FINGERUP, x, y, 5))
+        assert sp.target is None
 
 
 @pytest.mark.parametrize("width", [1280, 1600])
@@ -197,13 +239,13 @@ class TestOnFoot:
         t.handle_event(_finger(pygame.FINGERUP, j.x, j.y, 4))
         assert pygame.K_w not in t.held
 
-    def test_heal_button_and_tapping_your_vitals(self, game):
+    def test_tapping_your_vitals_heals(self, game):
         _touch_game(game)
         st = game.state
         st.medkits, st.pilot_hp = 2, st.max_pilot_hp * 0.5
         game.screen = pygame.Surface((1280, 720))
-        run(game, 0.05)
-        assert "heal" in {b.bid for b in game.touch.buttons()}
+        game.step(0.016)
+        assert "heal" not in {b.bid for b in game.touch.buttons()}     # no separate button: the HUD is it
         from stellar_forge.ui import hud
         zone = hud.TAP_ZONES["heal"]
         game.touch.handle_event(_finger(pygame.FINGERDOWN, zone.centerx, zone.centery, 8))
@@ -260,7 +302,8 @@ def test_touch_text_names_buttons_not_keys():
     assert touchify("Walk to your rocket and press [E] to board it") == \
         "Walk to your rocket and tap the action button to board it"
     assert touchify("Fly to Haven Station and dock with [E]") == "Fly to Haven Station and dock with the action button"
-    assert touchify("Waypoint set: Home  ([P] autopilot)") == "Waypoint set: Home  (AUTO autopilot)"
+    assert touchify("Waypoint set: Home  ([P] autopilot)") == "Waypoint set: Home  - Fly there from the galaxy map"
+    assert touchify("Recovered a log. Read it in the Logbook [B].") == "Recovered a log. Read it in the Logbook (tap the objective)."
     assert "[" not in touchify("Long trip? TAB-select a target or click the galaxy map [M], then press [P].")
     assert touchify("No keys here.") == "No keys here."
 
@@ -269,12 +312,41 @@ def test_dialogue_uses_touch_words_on_phones(game):
     _touch_game(game)
     game.dialogue.queue.clear()
     game.dialogue.say([("ai", "Press [C] any time in space to hail them")])
-    assert game.dialogue.queue[0][1] == "Tap CORPS any time in space to hail them"
+    assert game.dialogue.queue[0][1] == "Hail them any time in space from the Pause menu"
 
 
-def test_touch_settings_page(game):
+def test_pc_never_shows_touch_controls(game):
+    """Even an old settings file saying touch_controls: true leaves the PC version alone."""
+    from stellar_forge.scenes.menus import SettingsScene
+    game.settings.touch_controls = True
+    game.apply_settings()
+    assert not game.touch.enabled and not game.touch.active
+    rows = [r[2] for r in SettingsScene(game).rows()]
+    assert "touch" not in rows and "touch_controls" not in rows
+    surf = pygame.Surface((1280, 720), pygame.SRCALPHA)
+    game.touch.draw(surf)
+    assert surf.get_bounding_rect().w == 0                  # nothing drawn
+
+
+def test_tapping_your_rocket_opens_the_outpost(game):
+    _touch_game(game)
+    game.dialogue.queue.clear()
+    game.scenes.top.pilot.x = 100
+    game.screen = pygame.Surface((1280, 720))
+    game.step(0.016)
+    from stellar_forge.ui import hud
+    r = hud.TAP_ZONES["rocket"]
+    game.touch.handle_event(_finger(pygame.FINGERDOWN, r.centerx, r.centery, 4))
+    for _ in range(3):
+        game.step(0.016)
+    assert type(game.scenes.top).__name__ in ("OutpostScene", "WarpScene")
+
+
+def test_touch_settings_page(game, monkeypatch):
+    from stellar_forge import config
     from stellar_forge.scenes.menus import SettingsScene, TouchSettingsScene
     _touch_game(game)
+    monkeypatch.setattr(config, "IS_ANDROID", True)
     s = SettingsScene(game)
     assert "touch" in [r[2] for r in s.rows()]
     ts = TouchSettingsScene(game)

@@ -117,7 +117,7 @@ class Game:
         if hasattr(self, "input"):
             self.input.rebuild_bindings()
         if hasattr(self, "touch"):
-            self.touch.enabled = getattr(s, "touch_controls", False) or config.IS_ANDROID
+            self.touch.enabled = config.IS_ANDROID or config.FORCE_TOUCH or getattr(self, "force_touch", False)
             self.touch.calibrate()
             from ..ui import hud
             hud.TOUCH_UI = self.touch.enabled
@@ -606,6 +606,7 @@ class Game:
         self.toasts.update(real_dt)
         self.banner.update(real_dt)
         from ..ui import hud
+        hud.TAP_ZONES.clear()                       # the HUD re-registers what can be tapped as it draws
         if hud.TOUCH_UI != self.touch.active:
             hud.TOUCH_UI = self.touch.active
             hud.refresh_layout()

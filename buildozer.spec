@@ -8,7 +8,7 @@ source.include_patterns = assets/**
 source.exclude_dirs = tests,docs,.git,.github,stella,saves,__pycache__,.mypy_cache,.pytest_cache,.buildozer,bin,p4a_recipes
 source.exclude_patterns = *.pyc,*.pyo
 
-version = 0.1.22
+version = 0.1.23
 
 requirements = python3,pygame==2.5.2,numpy,pyjnius,android
 
@@ -31,7 +31,10 @@ p4a.local_recipes = ./p4a_recipes
 # App icon & unstretched landscape presplash
 presplash.filename = assets/generated/ui/presplash.png
 android.presplash_color = #03040c
-icon.filename = assets/generated/ui/icon_256.png
+icon.filename = assets/generated/ui/icon_android.png
+# adaptive launcher icon (Android 8+): space background + the Forge ring kept inside the safe zone
+icon.adaptive_foreground.filename = assets/generated/ui/icon_android_fg.png
+icon.adaptive_background.filename = assets/generated/ui/icon_android_bg.png
 
 # Entry point
 entrypoint = main.py

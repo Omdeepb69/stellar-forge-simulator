@@ -148,3 +148,28 @@ def test_handshake_skips_frames_that_race_the_welcome():
     assert msg["t"] == "welcome" and msg["pid"] == 3
     a.close()
     b.close()
+
+
+def test_continue_lets_you_pick_which_world(game):
+    import os
+    import time
+    from stellar_forge.core.game_state import slot_path
+    from stellar_forge.scenes.menus import SlotScene, TitleScene
+    game.select_save(slot_path(0))
+    game.new_game(seed=11, name="Older", switch_scene=False)
+    game.select_save(slot_path(2))
+    game.new_game(seed=22, name="Newest", switch_scene=False)
+    t = time.time()
+    os.utime(slot_path(0), (t - 100, t - 100))              # slot 3 was played last
+    game.scenes.switch(TitleScene(game), fade=False)
+    run(game, 2.0)
+    title = game.scenes.top
+    labels = [i[0] for i in title.menu.items]
+    assert labels[0] == "Continue" and "Load Game" not in labels
+    title.menu.index = 0
+    run(game, 0.05, [key(pygame.K_RETURN)])
+    slots = game.scenes.top
+    assert isinstance(slots, SlotScene) and slots.mode == "load" and slots.index == 2
+    slots._pick(0)                                           # ...but continue the older world
+    run(game, 1.0)
+    assert game.state.world_name == "Older"

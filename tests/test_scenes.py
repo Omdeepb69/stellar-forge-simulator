@@ -153,3 +153,19 @@ def test_pause_map_overlays(game):
     t = game.state.world_time
     run(game, 0.5)
     assert game.state.world_time == t   # paused means paused
+
+
+def test_brakes_work_on_an_empty_tank(game):
+    """Running out of fuel must never leave you drifting: BRAKE still slows the ship."""
+    from pygame.math import Vector2
+    from stellar_forge.entities.ship import Controls
+    game.launch(game.universe.find_body("0,0:0"))
+    run(game, 0.6)
+    ship = game.space.ship
+    game.state.fuel = 0.0
+    ship.vel = Vector2(900, 0)
+    c = Controls()
+    c.match = True
+    for _ in range(60):
+        ship.update(1 / 60, c, Vector2(), Vector2(), game.space.particles)
+    assert ship.vel.length() < 700 and game.state.fuel == 0.0     # ~275 px/s of braking, for free

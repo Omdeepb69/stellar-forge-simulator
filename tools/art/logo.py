@@ -160,6 +160,99 @@ def icon(size: int = 256) -> pygame.Surface:
     return s
 
 
+# ---------------------------------------------------------------- Android launcher icon
+_BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]
+
+
+def _mix(a, b, k):
+    return tuple(int(a[i] + (b[i] - a[i]) * k) for i in range(3))
+
+
+def android_background(n: int = 64, seed: int = 11) -> pygame.Surface:
+    """Full-bleed deep space behind the ring: banded sky, a nebula glow, a planet's edge,
+    pixel stars and a rocket's trail heading for the Forge. Opaque, so no launcher ever shows
+    a bare ring on white."""
+    import random
+    rng = random.Random(seed)
+    s = pygame.Surface((n, n))
+    top, bot = (22, 20, 64), (3, 5, 16)
+    for y in range(n):                                       # banded sky (8 bands, dithered edges)
+        for x in range(n):
+            k = y / (n - 1) + (_BAYER[y % 4][x % 4] / 16 - 0.5) / 7
+            s.set_at((x, y), _mix(top, bot, round(max(0, min(1, k)) * 7) / 7))
+    c = n / 2
+    for y in range(n):                                       # nebula: a violet glow ringed by soft bands
+        for x in range(n):
+            d = math.hypot(x + 0.5 - c, y + 0.5 - c) / (n * 0.5)
+            w = math.hypot(x + 0.5 - n * 0.22, y + 0.5 - n * 0.28) / (n * 0.32)
+            thr = _BAYER[y % 4][x % 4] / 16
+            col = s.get_at((x, y))[:3]
+            if d < 0.42:
+                col = (34, 20, 62)                           # calm, solid glass behind the letters
+            elif d < 0.95:
+                k = (0.95 - d) / 0.53
+                col = _mix(col, (88, 48, 132), round(min(1, k + (thr - 0.5) * 0.25) * 3) / 3 * 0.6)
+            if w < 1 and (1 - w) > thr * 0.8 + 0.2:
+                col = _mix(col, (26, 104, 120), 0.3)
+            s.set_at((x, y), col)
+    # a teal world rising in the bottom-right corner: lit rim, shaded far side, cloudy land
+    pcx, pcy, pr = n * 1.02, n * 1.06, n * 0.40
+    for y in range(n):
+        for x in range(n):
+            dx, dy = x + 0.5 - pcx, y + 0.5 - pcy
+            d = math.hypot(dx, dy)
+            if d > pr + 1.2:
+                continue
+            if d > pr:                                       # thin atmosphere halo
+                s.set_at((x, y), _mix(s.get_at((x, y))[:3], (120, 230, 220), 0.45))
+                continue
+            lit = (dx * -0.72 + dy * -0.69) / pr             # light from the upper left
+            land = math.sin(x * 0.55 + y * 0.2) + math.sin(y * 0.6 - x * 0.25) > 0.6
+            base = (46, 150, 108) if land else (28, 108, 140)
+            col = _mix((8, 24, 40), base, max(0.0, min(1.0, 0.25 + lit * 1.4)))
+            if pr - d < 1.6 and lit > 0.25:
+                col = (170, 255, 236)                        # the bright limb
+            s.set_at((x, y), col)
+    for _ in range(n // 2):                                  # stars
+        x, y = rng.randrange(n), rng.randrange(int(n * 0.85))
+        if s.get_at((x, y))[1] > 120 or math.hypot(x + 0.5 - n / 2, y + 0.5 - n / 2) < n * 0.42:
+            continue                                         # never on the planet or inside the ring
+        b = rng.choice([150, 190, 235, 255])
+        s.set_at((x, y), (b, b, min(255, b + 20)))
+    for x, y in ((9, 9), (52, 14), (14, 40)):                # three sparkles
+        for dx, dy in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)):
+            s.set_at((x + dx, y + dy), (255, 255, 230) if (dx, dy) == (0, 0) else (170, 190, 255))
+    for k in range(16):                                      # a rocket's gold trail into the ring
+        x, y = 3 + k, n - 6 - int(k * 0.75)
+        col = _mix((120, 50, 30), tuple(int(v) for v in GOLD_MID), k / 15)
+        s.set_at((x, y), col)
+        if k > 4:
+            s.set_at((x, y + 1), _mix(col, (20, 10, 20), 0.5))
+    s.set_at((19, n - 18), (255, 250, 220))
+    return s
+
+
+def android_foreground(n: int = 64, r: int = 22, thick: int = 7) -> pygame.Surface:
+    """The Forge ring and gold SF, on transparency (the adaptive icon's top layer)."""
+    s = pygame.Surface((n, n), pygame.SRCALPHA)
+    _ring(s, n // 2, n // 2, r, thick)
+    letters = _surface(_letters("SF", 2, 2))
+    s.blit(letters, letters.get_rect(center=(n // 2, n // 2)))
+    return s
+
+
+def android_icons(size: int = 512) -> dict[str, pygame.Surface]:
+    """Launcher icons: a flattened one (older launchers) and the two adaptive layers. The adaptive
+    foreground keeps the ring inside the centre 66% that every launcher mask leaves visible."""
+    bg = android_background()
+    full = bg.copy()
+    full.blit(android_foreground(r=23, thick=7), (0, 0))
+    fg = android_foreground(r=19, thick=6)
+    k = size // 64
+    up = lambda img: pygame.transform.scale(img, (64 * k, 64 * k))   # nearest: crisp pixel art
+    return {"icon_android.png": up(full), "icon_android_bg.png": up(bg), "icon_android_fg.png": up(fg)}
+
+
 def build_all():
     os.makedirs(GEN / "ui", exist_ok=True)
     pygame.image.save(logo(3), str(GEN / "ui" / "logo.png"))          # big, for the README / store page
@@ -171,4 +264,6 @@ def build_all():
         pygame.image.save(icon(sz), str(GEN / "ui" / f"icon_{sz}.png"))
     # The default icon.png is 256 px: big enough for any OS/desktop/launcher.
     pygame.image.save(icon(256), str(GEN / "ui" / "icon.png"))
+    for name, img in android_icons().items():                      # the Android launcher icon
+        pygame.image.save(img, str(GEN / "ui" / name))
     return ["ui/logo.png", "ui/logo_1x.png", "ui/icon.png"]

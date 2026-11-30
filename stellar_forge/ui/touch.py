@@ -1,26 +1,20 @@
-"""Phone touch controls, built around this game's scenes.
+"""Phone touch controls (Android only), built around this game's scenes and art.
 
-Everything is sized in millimetres (from the phone's real screen density), so
-buttons are the same physical size on every phone and never get huge on a
-tablet. Each kind of scene has its own layout:
+The HUD itself is the controller wherever it can be: tap the radar for the
+galaxy map, the objective for the Logbook, your vitals to heal, your rocket for
+the outpost, the prompt to do it, and a planet to target it (tap it again to fly
+there on autopilot). Pinch to zoom the camera. Only the core actions get
+buttons, drawn as the game's riveted portholes with pixel icons:
 
-* **space**  - left stick steers: the ship turns to face where you point and
-  thrusts (push past the ring to boost). Right: FIRE (hold), BRAKE (hold),
-  a context button (DOCK / LAND / BOARD / ENTER) that only appears when it can
-  be used, and a weapon swap when you own more than one gun. Pinch to zoom.
-  No aim assist anywhere. "Classic" steering (rotate + thrust) is a setting.
-* **foot**   - stick walks left/right only. Right: STRIKE, JUMP (hold in the air
-  for the jetpack), GUN (hold to charge), context (BOARD / ENTER / TALK ...),
-  and small HEAL / SWAP buttons when they apply. Tap your HP bar to heal.
-* **room**   - the stronghold's top-down puzzle room: four-way stick, USE,
-  HEAL, LEAVE.
-* **menu**   - menus keep working with taps (SDL turns taps into clicks); a
-  slim BACK pill sits top-left. The map also pinch-zooms.
-* **cinematic** - nothing drawn; the scene handles taps itself.
+* **space**  - stick: the ship turns to face where you point and thrusts (past
+  the ring: boost). FIRE, BRAKE, a context button (DOCK / LAND / BOARD ...) only
+  when it can be used, and a weapon swap with two guns. No aim assist.
+* **foot**   - stick walks. STRIKE, JUMP (hold: jetpack), GUN (hold: charge),
+  context (BOARD / ENTER / TALK ...), SWAP with a second melee weapon.
+* **room**   - the stronghold puzzle room: four-way stick, USE, LEAVE.
+* **menu**   - taps work as clicks; a BACK plate where a screen has no exit.
 
-A slim bar of system buttons (MAP, LOG, SCAN, ...) sits at the top centre,
-between the HUD columns; the HUD moves the radar, strip map, prompts and the
-dialogue box so nothing is ever under a thumb.
+Everything is sized in millimetres from the phone's screen density.
 """
 from __future__ import annotations
 
@@ -48,10 +42,56 @@ def is_android() -> bool:
 CINEMATIC = {"IntroScene", "ActTwoScene", "BellScene", "CaptionScene", "EndingScene", "CutsceneScene"}
 _KEY = re.compile(r"^\[([^\]]+)\]\s*(.*)$")
 KEYS = {"E": pygame.K_e, "L": pygame.K_l, "O": pygame.K_o, "H": pygame.K_h, "Q": pygame.K_q}
+# the pixel icon shown on the context button for each verb
+VERB_ICONS = {"DOCK": "ship", "LAND": "planet", "BOARD": "rocket", "ENTER": "door", "DESCEND": "cave",
+              "CLIMB": "cave", "TALK": "scroll", "CHAT": "scroll", "OPEN": "vault", "READ": "scroll",
+              "FORGE": "star", "ANSWER": "scanner", "HAIL": "scanner", "SALVAGE": "wrench", "PICK": "folder",
+              "SECURE": "folder", "CRACK": "ore", "TOUCH": "star", "RING": "star", "CYCLE": "door",
+              "KESTREL": "scanner", "USE": "gear"}
 
 # sizes in millimetres (scaled by the "Button size" setting)
 MM = {"primary": 6.0, "secondary": 5.0, "context": 5.0, "small": 3.8, "stick": 9.0, "knob": 3.8,
       "edge": 4.0, "gap": 2.4, "pill_w": 7.2, "pill_h": 4.6, "hit": 1.6}
+
+
+# --- pixel icons drawn in code, in the same style as the UI icon set (16x16, dark outline) ---
+_PIXEL_CACHE: dict = {}
+PIXEL = ("sword", "boomerang")
+
+
+def _pixel_icon(name: str) -> pygame.Surface:
+    img = pygame.Surface((16, 16), pygame.SRCALPHA)
+    px = img.set_at
+    if name == "sword":
+        for i in range(5, 15):                                   # the blade, edge-lit
+            px((i, 15 - i), (225, 242, 255))
+            px((i, 16 - i) if 16 - i < 16 else (i, 15 - i), (130, 170, 205))
+        px((14, 1), (255, 255, 255))
+        for k in range(-2, 3):                                   # the gold crossguard
+            px((4 + k, 11 + k), (240, 190, 70))
+        px((3, 12), (120, 74, 40))
+        px((2, 13), (120, 74, 40))                               # the grip
+        px((1, 14), (240, 190, 70))                              # the pommel
+    else:                                                        # the plasma boomerang
+        arm = [(12, 2), (11, 3), (10, 4), (9, 5), (8, 6), (7, 7), (6, 8)]
+        for x, y in arm:
+            for dy in (0, 1):
+                px((x, y + dy), (120, 220, 255))
+                px((x, 16 - y - dy), (120, 220, 255))
+        for x, y in arm[2:]:
+            px((x, y + 1), (210, 245, 255))
+            px((x, 15 - y), (210, 245, 255))
+        px((5, 8), (255, 255, 255))
+    out = pygame.Surface((16, 16), pygame.SRCALPHA)               # dark 1-px outline, like the icon set
+    for x in range(16):
+        for y in range(16):
+            if img.get_at((x, y)).a:
+                continue
+            if any(0 <= x + dx < 16 and 0 <= y + dy < 16 and img.get_at((x + dx, y + dy)).a
+                   for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
+                out.set_at((x, y), (10, 12, 18))
+    out.blit(img, (0, 0))
+    return out
 
 
 class Button:
@@ -67,7 +107,7 @@ class TouchOverlay:
 
     def __init__(self, game: Game):
         self.game = game
-        self.enabled = is_android()
+        self.enabled = is_android() or config.FORCE_TOUCH      # Android only (see config.FORCE_TOUCH)
         self.ppm = 10.6                          # canvas pixels per millimetre (set by calibrate())
         self._fingers: dict[int, str] = {}       # finger id -> "joy" | "btn:<id>" | "pill:<key>" | "free" | "back"
         self._pos: dict[int, tuple[float, float]] = {}
@@ -78,6 +118,8 @@ class TouchOverlay:
         self._joy_vec = (0.0, 0.0, 0.0)          # dx, dy (unit), magnitude (1 = ring edge)
         self.steer: tuple[float, float, float] | None = None   # direction steering for space
         self._pinch: float | None = None
+        self._pinched = False                    # a pinch happened: the fingers' lift is not a tap
+        self._taps: dict[int, tuple[float, float, int]] = {}   # free finger -> where/when it went down
         self.eat_mouse = False                   # drop the click SDL makes from a tap we already used
         self._last_layout: list[Button] = []
         self.calibrate()
@@ -158,54 +200,25 @@ class TouchOverlay:
         if not m:
             return None
         key = KEYS.get(m.group(1).strip().upper()[:1], pygame.K_e)
-        verb = (m.group(2).split() or [fallback])[0].strip(".,!:").upper()
+        verb = (m.group(2).split() or [fallback])[0].strip(".,!:'").upper()
         return key, (verb if 2 <= len(verb) <= 7 else fallback)
 
     # ------------------------------------------------------------------ layout
     def top_pills(self) -> list[tuple[int, str, pygame.Rect]]:
-        """System buttons along the top centre, between the HUD columns."""
+        """Just a pause button: everything else is a tap on the HUD itself."""
         prof = self.profile()
-        top = self.game.scenes.top
-        items: list[tuple[int, str]] = []
-        if prof == "space":
-            items = [(pygame.K_m, "MAP"), (pygame.K_b, "LOG"), (pygame.K_TAB, "SCAN"), (pygame.K_v, "CAM")]
-            from ..systems.corps import has_contact
-            st = self.game.state
-            if st is not None and has_contact(st):
-                items.append((pygame.K_c, "CORPS"))
-            items.append((pygame.K_p, "AUTO"))
-        elif prof == "foot":
-            if type(top).__name__ != "BossScene":
-                items.append((pygame.K_b, "LOG"))
-            pilot = getattr(top, "pilot", None)
-            if type(top).__name__ == "SurfaceScene" and pilot is not None and abs(pilot.x) < 300:
-                items.append((pygame.K_o, "OUTPOST"))
-        if prof in ("space", "foot", "room"):
-            items.append((pygame.K_ESCAPE, "II"))
-        if not items:
+        if prof not in ("space", "foot", "room"):
             return []
-        from . import hud, pixelfont
-        h, gap = self.mm("pill_h"), 8
-        widths = [max(self.mm("pill_w"), pixelfont.width(label, 2) + 20) for _k, label in items]
+        from . import hud
+        size = int(self.mm("pill_h"))
         if prof == "room":
-            # the puzzle room fills the screen's height: the buttons sit in the side column instead,
-            # just above the action buttons
+            # the puzzle room fills the screen's height: pause sits in the side column, above the buttons
             btns = self.buttons()
-            y = int(min((b.y - b.r for b in btns), default=config.SCREEN_H // 2) - h - 24)
-            x = self._mx(config.SCREEN_W - hud.M) - (0 if self._left_handed() else sum(widths) + gap * (len(items) - 1))
-            out = []
-            for (key, label), w in zip(items, widths):
-                out.append((key, label, pygame.Rect(int(x), y, int(w), int(h))))
-                x += w + gap
-            return out
-        total = sum(widths) + (len(items) - 1) * gap
-        cx = (hud.CENTER_X0 + hud.CENTER_X1) / 2
-        x = cx - total / 2
-        out = []
-        for (key, label), w in zip(items, widths):
-            out.append((key, label, pygame.Rect(int(x), hud.M, int(w), int(h))))
-            x += w + gap
-        return out
+            y = int(min((b.y - b.r for b in btns), default=config.SCREEN_H // 2) - size - 24)
+            x = self._mx(config.SCREEN_W - hud.M - size / 2) - size / 2
+        else:
+            x, y = (hud.CENTER_X0 + hud.CENTER_X1) / 2 - size / 2, hud.M
+        return [(pygame.K_ESCAPE, "II", pygame.Rect(int(x), int(y), size, size))]
 
     def top_bar_bottom(self) -> int:
         if self.profile() == "room":
@@ -237,38 +250,42 @@ class TouchOverlay:
         d2 = r1 + r2 + gap
         out: list[Button] = []
         ctx = self._context()
+        ctx_icon = VERB_ICONS.get(ctx[1], "play") if ctx else None
         if prof == "space":
-            out.append(Button("fire", pygame.K_SPACE, "FIRE", px, py, r1))
-            out.append(Button("brake", pygame.K_s, "BRAKE", *self._polar(180, d2), r2))
+            from ..systems.items import WEAPONS
+            gun = WEAPONS.get(st.weapon, {}).get("icon", "w_blaster") if st is not None else "w_blaster"
+            out.append(Button("fire", pygame.K_SPACE, "FIRE", px, py, r1, icon=gun))   # the gun you're using
+            out.append(Button("brake", pygame.K_s, "BRAKE", *self._polar(180, d2), r2, icon="engine"))
             if ctx:
-                out.append(Button("ctx", ctx[0], ctx[1], *self._polar(270, r1 + rc + gap), rc, hold=False, hi=True))
+                out.append(Button("ctx", ctx[0], ctx[1], *self._polar(270, r1 + rc + gap), rc, hold=False, hi=True,
+                                  icon=ctx_icon))
             if st is not None and len(st.weapons) > 1:
-                from ..systems.items import WEAPONS
-                icon = WEAPONS.get(st.weapon, {}).get("icon")
-                out.append(Button("weapon", pygame.K_q, "GUN", *self._polar(225, d2 * 1.2), rs, hold=False,
+                owned = [w for w in WEAPONS if w in st.weapons]
+                nxt = owned[(owned.index(st.weapon) + 1) % len(owned)] if st.weapon in owned else owned[0]
+                icon = WEAPONS.get(nxt, {}).get("icon", "w_blaster")           # the gun you'd switch to
+                out.append(Button("weapon", pygame.K_q, "SWAP", *self._polar(225, d2 * 1.2), rs, hold=False,
                                   icon=icon))
             return out
         if prof == "room":
-            out.append(Button("use", pygame.K_e, (ctx[1] if ctx else "USE"), px, py, r1, hold=False, hi=bool(ctx)))
-            out.append(Button("leave", pygame.K_q, "LEAVE", *self._polar(180, r1 + rs + gap), rs, hold=False))
-            if st is not None and st.medkits > 0:
-                out.append(Button("heal", pygame.K_h, "HEAL", *self._polar(270, r1 + rs + gap), rs, hold=False))
+            out.append(Button("use", pygame.K_e, (ctx[1] if ctx else "USE"), px, py, r1, hold=False, hi=bool(ctx),
+                              icon=ctx_icon or "scroll"))
+            out.append(Button("leave", pygame.K_q, "LEAVE", *self._polar(180, r1 + rs + gap), rs, hold=False,
+                              icon="door"))
             return out
         # on foot
         name = type(top).__name__
-        out.append(Button("strike", pygame.K_SPACE, "STRIKE", px, py, r1))
-        out.append(Button("jump", pygame.K_w, "JUMP", *self._polar(180, d2), r2))
-        out.append(Button("gun", pygame.K_f, "GUN", *self._polar(270, d2), r2))
+        melee = getattr(st, "foot_weapon", "sword") if st is not None else "sword"
+        out.append(Button("strike", pygame.K_SPACE, "STRIKE", px, py, r1, icon=melee if melee in PIXEL else "sword"))
+        out.append(Button("jump", pygame.K_w, "JUMP", *self._polar(180, d2), r2, icon="suit"))
+        out.append(Button("gun", pygame.K_f, "GUN", *self._polar(270, d2), r2, icon="w_blaster"))
         if ctx and name != "BossScene":
-            out.append(Button("ctx", ctx[0], ctx[1], *self._polar(225, d2 * 1.22), rc, hold=False, hi=True))
-        gx, gy = self._polar(270, d2)
-        sy = gy - r2 - gap - rs
-        if st is not None and st.medkits > 0 and st.pilot_hp < st.max_pilot_hp:
-            out.append(Button("heal", pygame.K_h, f"HEAL {st.medkits}", gx, sy, rs, hold=False))
+            out.append(Button("ctx", ctx[0], ctx[1], *self._polar(225, d2 * 1.22), rc, hold=False, hi=True,
+                              icon=ctx_icon))
         if name in ("SurfaceScene", "CaveScene") and st is not None and (
                 "boomerang" in st.weapons or "spear" in st.weapons):
-            out.append(Button("swap", pygame.K_q, "SWAP", gx + (rs * 2 + gap) * (1 if self._left_handed() else -1),
-                              sy, rs, hold=False))
+            gx, gy = self._polar(270, d2)
+            out.append(Button("swap", pygame.K_q, "SWAP", gx, gy - r2 - gap - rs, rs, hold=False,
+                              icon="boomerang" if melee == "sword" else "sword"))
         return out
 
     def stick_home(self) -> tuple[float, float]:
@@ -322,6 +339,7 @@ class TouchOverlay:
             self._pos[fid] = (px, py)
             self._on_move(fid, px, py, prof)
         else:
+            self._pos[fid] = (px, py)
             self._on_up(fid)
             self._pos.pop(fid, None)
         return True
@@ -361,21 +379,12 @@ class TouchOverlay:
                     self._tap_key(b.key)
                 self.buzz(12)
                 return
-        from . import hud
-        if hud.TAP_ZONES.get("heal") and hud.TAP_ZONES["heal"].collidepoint(px, py) and prof == "foot":
+        key = self._hud_tap(px, py, prof)
+        if key is not None:                      # the HUD itself is the button
             self._fingers[fid] = "hud"
-            self._tap_key(pygame.K_h)
+            self._tap_key(key)
+            self.buzz(10)
             return
-        if hud.TAP_ZONES.get("objective") and hud.TAP_ZONES["objective"].collidepoint(px, py):
-            self._fingers[fid] = "hud"
-            hud.OBJECTIVE["expanded"] = not hud.OBJECTIVE["expanded"]
-            return
-        if hud.TAP_ZONES.get("prompt") and hud.TAP_ZONES["prompt"].collidepoint(px, py):
-            ctx = self._context()
-            if ctx:
-                self._fingers[fid] = "hud"
-                self._tap_key(ctx[0])
-                return
         if self.game.dialogue.active and not self._in_stick_zone(px, py):
             self._fingers[fid] = "hud"
             self.game.dialogue.advance()
@@ -393,7 +402,26 @@ class TouchOverlay:
             self._update_joy(px, py, prof)
             return
         self._fingers[fid] = "free"
+        self._taps[fid] = (px, py, pygame.time.get_ticks())
         self._update_pinch(prof)
+
+    def _hud_tap(self, px, py, prof) -> int | None:
+        """What tapping this part of the HUD does: the key it stands for, or None."""
+        from . import hud
+        name = type(self.game.scenes.top).__name__
+        logbook = name not in ("BossScene", "StrongholdScene")
+        actions = {"prompt": self._context()[0] if self._context() else None}
+        if prof == "space":
+            actions.update(radar=pygame.K_m, location=pygame.K_m, objective=pygame.K_b, relics=pygame.K_b)
+        else:
+            actions.update(heal=pygame.K_h, rocket=pygame.K_o)
+            if logbook:
+                actions.update(objective=pygame.K_b, relics=pygame.K_b, location=pygame.K_b)
+        for zone in ("prompt", "rocket", "radar", "heal", "objective", "relics", "location"):
+            r = hud.TAP_ZONES.get(zone)
+            if r is not None and actions.get(zone) is not None and r.collidepoint(px, py):
+                return actions[zone]
+        return None
 
     def _in_stick_zone(self, px, py) -> bool:
         x = px if not self._left_handed() else config.SCREEN_W - px
@@ -415,6 +443,17 @@ class TouchOverlay:
 
     def _on_up(self, fid) -> None:
         w = self._fingers.pop(fid, None)
+        start = self._taps.pop(fid, None)
+        if w == "free" and start is not None and not self._pinched and self.profile() == "space":
+            # a quick tap on the world: target a planet (tap it again: autopilot)
+            x0, y0, t0 = start
+            x1, y1 = self._pos.get(fid, (x0, y0))
+            if math.hypot(x1 - x0, y1 - y0) < self.mm("hit") * 2 and pygame.time.get_ticks() - t0 < 450:
+                top = self.game.scenes.top
+                if hasattr(top, "tap_body") and top.tap_body((x1, y1)):
+                    self.buzz(10)
+        if not any(v == "free" for v in self._fingers.values()):
+            self._pinched = False
         if w == "joy":
             self._release_joy()
         elif w and w.startswith("btn:"):
@@ -436,6 +475,7 @@ class TouchOverlay:
         if len(free) < 2:
             self._pinch = None
             return
+        self._pinched = True                          # two fingers: never a tap
         d = math.dist(free[0], free[1])
         if self._pinch is None:
             self._pinch = d
@@ -516,8 +556,10 @@ class TouchOverlay:
         self._fingers.clear()
         self._btn_keys.clear()
         self._pos.clear()
+        self._taps.clear()
         self._release_joy()
         self._pinch = None
+        self._pinched = False
 
     # ------------------------------------------------------------------ haptics
     def buzz(self, ms: int) -> None:
@@ -526,8 +568,20 @@ class TouchOverlay:
             android.vibrate(ms)
 
     # ------------------------------------------------------------------ frame
+    HINTS = {
+        "space": ("touch_space", "Phone controls: point the stick where you want to fly. Tap a planet to target it, tap "
+                                 "it again for autopilot. Tap the radar for the galaxy map, the objective for the "
+                                 "Logbook. Pinch to zoom."),
+        "foot": ("touch_foot", "On foot: the stick walks, JUMP jumps (hold it in the air for the jetpack). Tap your "
+                               "vitals to heal, the objective for the Logbook, and your rocket for the outpost."),
+    }
+
     def update(self, _dt: float) -> None:
         prof = self.profile()
+        if self.active and prof in self.HINTS and self.game.state is not None and not self.game.dialogue.active \
+                and not self.game.scenes.transitioning:
+            hid, line = self.HINTS[prof]
+            self.game.hint(hid, line)
         if prof not in ("space", "foot", "room") and (self.held or self._fingers):
             # a menu or cutscene opened while a finger was down: never leave a key stuck
             if any(w == "joy" or w.startswith("btn:") for w in self._fingers.values()) or self.held:
@@ -539,83 +593,176 @@ class TouchOverlay:
         prof = self.profile()
         if prof == "menu":
             if self._show_back_pill():
-                self._draw_pill(surf, self._back_rect(), "< BACK", False, gold=True)
+                self._draw_back(surf, self._back_rect())
             return
         if prof not in ("space", "foot", "room"):
             return
         alpha = getattr(self.game.settings, "touch_opacity", 0.6)
         if not any(w == "joy" for w in self._fingers.values()):
-            self._draw_stick(surf, self.stick_home(), (0, 0, 0), alpha * 0.7, prof)
+            self._draw_stick(surf, self.stick_home(), (0, 0, 0), alpha * 0.8, prof)
         else:
             self._draw_stick(surf, self._joy_center or self.stick_home(), self._joy_vec, alpha, prof)
         pressed = {w[4:] for w in self._fingers.values() if w.startswith("btn:")}
         for b in self.buttons():
             self._draw_button(surf, b, b.bid in pressed, alpha)
-        for key, label, rect in self.top_pills():
-            self._draw_pill(surf, rect, label, f"pill:{key}" in self._fingers.values(), gold=False)
+        for key, _label, rect in self.top_pills():
+            self._draw_pause(surf, rect, f"pill:{key}" in self._fingers.values())
 
-    # ------------------------------------------------------------------ drawing
+    # ------------------------------------------------------------------ drawing (the Console theme)
+    _ring_cache: dict = {}
+
+    def _ring(self, d: int) -> pygame.Surface:
+        """The theme's riveted porthole ring at diameter ``d``."""
+        img = self._ring_cache.get(d)
+        if img is None:
+            from .text import theme
+            src = theme().parts["porthole"].img
+            img = self._ring_cache[d] = pygame.transform.scale(src, (d, d))
+        return img
+
+    def _icon(self, name: str, size: int) -> pygame.Surface:
+        if name in PIXEL:                        # hand-made pixel icons (no art file for these)
+            key = (name, size)
+            img = _PIXEL_CACHE.get(key)
+            if img is None:
+                img = _PIXEL_CACHE[key] = pygame.transform.scale(_pixel_icon(name), (size, size))
+            return img
+        if "/" in name:                          # a sprite (e.g. the boomerang) rather than a UI icon
+            return self.game.assets.image(name, size=(size, size))
+        from .hud import icon as hud_icon
+        return hud_icon(self.game, name, size)
+
+    def _meter(self, b: Button) -> tuple[float, tuple] | None:
+        """A live reading for a button's rim: (fraction, colour), or None."""
+        top = self.game.scenes.top
+        st = self.game.state
+        pilot = getattr(top, "pilot", None)
+        if b.bid == "gun" and pilot is not None and getattr(pilot, "charge", 0) > 0.1:
+            from ..surface.player import CHARGE_TIME
+            return min(1.0, pilot.charge / CHARGE_TIME), (255, 214, 90)          # blaster charging
+        if b.bid == "jump" and pilot is not None and st is not None:
+            frac = pilot.jet / max(0.01, st.jetpack_capacity)
+            if frac < 0.995:
+                return frac, (90, 200, 255)                                     # jetpack fuel
+        if b.bid == "fire" and st is not None and st.weapon != "blaster":
+            ship = getattr(top, "ship", None)
+            if ship is not None and ship.fire_timer > 0.05:
+                return 1 - min(1.0, ship.fire_timer / 0.85), (255, 150, 90)     # missile reloading
+        return None
+
+    @staticmethod
+    def _pips(img, c, radius: int, frac: float, color, total: int = 24) -> None:
+        """A ring of square pixel pips (a gauge), clockwise from the top."""
+        lit = int(round(frac * total))
+        for k in range(total):
+            a = -math.pi / 2 + k / total * math.tau
+            x = int(c[0] + math.cos(a) * radius) // 2 * 2
+            y = int(c[1] + math.sin(a) * radius) // 2 * 2
+            col = (*color, 255) if k < lit else (20, 34, 40, 200)
+            img.fill((8, 10, 14, 255), (x - 3, y - 3, 6, 6))
+            img.fill(col, (x - 2, y - 2, 4, 4))
+
     def _draw_button(self, surf, b: Button, active: bool, alpha: float) -> None:
-        from .text import text as draw_text
+        from . import pixelfont
+        from .text import theme
+        th = theme()
         r = int(b.r)
-        a = int(255 * min(1.0, alpha + (0.3 if active else 0.12 if b.hi else 0)))
-        circle = pygame.Surface((r * 2 + 6, r * 2 + 6), pygame.SRCALPHA)
-        if active:
-            fill, border, tcol = (255, 210, 100, a), (255, 240, 180, 240), (30, 22, 12)
-        elif b.hi:
-            fill, border, tcol = (30, 105, 125, a), (130, 245, 255, 235), (240, 255, 255)
-        else:
-            fill, border, tcol = (14, 24, 44, int(a * 0.8)), (150, 190, 230, int(min(255, a + 40))), (230, 240, 255)
-        c = (r + 3, r + 3)
-        pygame.draw.circle(circle, fill, c, r)
-        pygame.draw.circle(circle, border, c, r, 3)
-        surf.blit(circle, (int(b.x) - r - 3, int(b.y) - r - 3))
+        meter = self._meter(b)
+        pad = 12
+        size = r * 2 + pad * 2
+        img = pygame.Surface((size, size), pygame.SRCALPHA)
+        c = (size // 2, size // 2)
+        # the glass: dark teal (amber when pressed), with a sheen like the radar's
+        pygame.draw.circle(img, (*th.c["glass"], 235) if not active else (92, 70, 18, 245), c, r - 3)
+        pygame.draw.circle(img, (*th.c["glass2"], 255) if not active else (150, 116, 34, 255), c, int(r * 0.78))
+        sheen = pygame.Rect(0, 0, int(r * 1.3), int(r * 1.3))
+        sheen.center = (c[0] - r // 6, c[1] - r // 6)
+        pygame.draw.arc(img, (255, 255, 255, 60), sheen, math.radians(100), math.radians(170), 3)
+        if b.hi or active:                       # the action button breathes gold; a press glows
+            k = 0.5 + 0.5 * math.sin(pygame.time.get_ticks() / 170) if not active else 1.0
+            pygame.draw.circle(img, (*th.c["accent"], int(120 + 120 * k)), c, r + 4, 4)
+        ring = self._ring(r * 2)
+        img.blit(ring, ring.get_rect(center=c))
+        if meter is not None:
+            self._pips(img, c, r + 7, meter[0], meter[1], 24 if r > 45 else 18)
         if b.icon:
-            from .hud import icon as hud_icon
-            ic = hud_icon(self.game, b.icon, int(r * 0.9))
-            surf.blit(ic, ic.get_rect(center=(int(b.x), int(b.y))))
-            return
-        size = 17 if r >= 50 and len(b.label) <= 6 else 13
-        draw_text(surf, b.label, (int(b.x), int(b.y)), size, tcol, anchor="center", bold=True, outline=not active)
+            isz = max(16, int(r * (0.95 if r > 45 else 1.05)) // 4 * 4)
+            ic = self._icon(b.icon, isz)
+            img.blit(ic, ic.get_rect(center=(c[0], c[1] - 3 + (2 if active else 0))))
+        if not (active or b.hi):
+            img.set_alpha(int(255 * min(1.0, alpha + 0.4)))
+        surf.blit(img, (int(b.x) - size // 2, int(b.y) - size // 2))
+        # a brass name tag pinned to the porthole's lower rim (like the dialogue nameplates)
+        gold = active or b.hi
+        tw = pixelfont.width(b.label, 2)
+        tag = pygame.Rect(0, 0, tw + 18, 22)
+        tag.midtop = (int(b.x), int(b.y) + r - 12)
+        th.parts["plate_gold" if gold else "chip"].draw(surf, tag)
+        pixelfont.draw(surf, b.label, (tag.centerx, tag.centery + 1), 2,
+                       th.c["accent"] if gold else th.c["text"], "center")
 
-    def _draw_pill(self, surf, rect: pygame.Rect, label: str, active: bool, gold: bool = False) -> None:
-        from .text import text as draw_text
-        box = pygame.Surface(rect.size, pygame.SRCALPHA)
-        if active:
-            fill, border, tcol = (255, 210, 100, 220), (255, 240, 180, 240), (30, 22, 12)
-        elif gold:
-            fill, border, tcol = (40, 56, 86, 215), (255, 210, 110, 230), (255, 235, 160)
-        else:
-            fill, border, tcol = (12, 22, 40, 170), (120, 165, 210, 190), (220, 235, 250)
-        pygame.draw.rect(box, fill, box.get_rect(), border_radius=8)
-        pygame.draw.rect(box, border, box.get_rect(), 2, border_radius=8)
-        surf.blit(box, rect.topleft)
-        if label == "II":                        # a pause glyph rather than letters
-            h = rect.h // 2
-            for dx in (-6, 4):
-                surf.fill(tcol, (rect.centerx + dx, rect.centery - h // 2, 4, h))
-            return
-        draw_text(surf, label, rect.center, 13, tcol, anchor="center", bold=True)
+    def _draw_pause(self, surf, rect: pygame.Rect, active: bool) -> None:
+        from .text import theme
+        th = theme()
+        th.parts["iconbtn_sel" if active else "iconbtn"].draw(surf, rect)
+        col = th.c["accent"] if active else th.c["text"]
+        h = rect.h // 2
+        w = max(4, rect.w // 9) // 2 * 2
+        for dx in (-w - 3, 3):
+            surf.fill(col, (rect.centerx + dx, rect.centery - h // 2, w, h))
+
+    def _draw_back(self, surf, rect: pygame.Rect) -> None:
+        from . import pixelfont
+        from .text import theme
+        th = theme()
+        th.plate(surf, rect, gold=True)
+        ic = self._icon("door", 28)
+        surf.blit(ic, ic.get_rect(midleft=(rect.x + 10, rect.centery)))
+        pixelfont.draw(surf, "BACK", (rect.x + 46, rect.centery), 2, th.c["accent"], "midleft", outline=(8, 8, 14))
 
     def _draw_stick(self, surf, center, vec, alpha: float, prof: str) -> None:
+        from .text import theme
+        th = theme()
         R, kr = int(self.mm("stick")), int(self.mm("knob"))
         cx, cy = int(center[0]), int(center[1])
         ux, uy, mag = vec
-        ring = pygame.Surface((R * 2 + 8, R * 2 + 8), pygame.SRCALPHA)
-        boost = prof == "space" and mag > 1.0 and self.steer is not None
-        pygame.draw.circle(ring, (16, 28, 48, int(90 * alpha / 0.6)), (R + 4, R + 4), R)
-        pygame.draw.circle(ring, (255, 200, 110, 220) if boost else (150, 190, 230, int(150 * alpha / 0.6)),
-                           (R + 4, R + 4), R, 3 if boost else 2)
-        if prof == "foot":                       # on foot the stick only walks: show the axis
-            pygame.draw.line(ring, (150, 190, 230, int(90 * alpha / 0.6)), (12, R + 4), (R * 2 - 4, R + 4), 2)
-        surf.blit(ring, (cx - R - 4, cy - R - 4))
+        steering = prof == "space" and self.steer is not None
+        boost = steering and mag > 1.0
+        size = R * 2 + 24
+        base = pygame.Surface((size, size), pygame.SRCALPHA)
+        c = (size // 2, size // 2)
+        pygame.draw.circle(base, (*th.c["glass"], 190), c, R - 4)
+        pygame.draw.circle(base, (*th.c["glass_line"], 120), c, R // 2, 2)
+        if boost:                                # past the ring: the boost zone lights up
+            pygame.draw.circle(base, (*th.c["accent"], 235), c, R + 6, 5)
+        ring = self._ring(R * 2)
+        base.blit(ring, ring.get_rect(center=c))
+        dim = (*th.c["dim"], 220)
+        dirs = [(-1, 0), (1, 0)] if prof == "foot" else [(-1, 0), (1, 0), (0, -1), (0, 1)]
+        for dx, dy in dirs:                      # pixel chevrons: which ways this stick moves you
+            x0, y0 = c[0] + dx * int(R * 0.66), c[1] + dy * int(R * 0.66)
+            for k in range(4):
+                o = (3 - k) * 2
+                if dx:
+                    base.fill(dim, (x0 + dx * o, y0 - k * 2 - 1, 2, 2))
+                    base.fill(dim, (x0 + dx * o, y0 + k * 2 - 1, 2, 2))
+                else:
+                    base.fill(dim, (x0 - k * 2 - 1, y0 + dy * o, 2, 2))
+                    base.fill(dim, (x0 + k * 2 - 1, y0 + dy * o, 2, 2))
+        if prof == "space":                      # a gold tick on the rim: where the ship's nose points now
+            ship = getattr(self.game.scenes.top, "ship", None)
+            if ship is not None:
+                a = math.radians(ship.angle)
+                hx, hy = c[0] + math.sin(a) * (R - 10), c[1] - math.cos(a) * (R - 10)
+                base.fill((8, 10, 14, 255), (int(hx) - 5, int(hy) - 5, 10, 10))
+                base.fill((*th.c["accent"], 255), (int(hx) - 3, int(hy) - 3, 6, 6))
+        base.set_alpha(int(255 * min(1.0, alpha + (0.4 if mag > 0 else 0.15))))
+        surf.blit(base, (cx - size // 2, cy - size // 2))
         k = min(1.0, mag)
-        if prof == "foot":
-            nx, ny = cx + int(ux * k * R * 0.62), cy
-        else:
-            nx, ny = cx + int(ux * k * R * 0.62), cy + int(uy * k * R * 0.62)
-        nub = pygame.Surface((kr * 2 + 4, kr * 2 + 4), pygame.SRCALPHA)
-        col = (255, 215, 110, 210) if mag > 0.22 else (160, 200, 235, int(170 * alpha / 0.6))
-        pygame.draw.circle(nub, col, (kr + 2, kr + 2), kr)
-        pygame.draw.circle(nub, (235, 245, 255, 220), (kr + 2, kr + 2), kr, 2)
-        surf.blit(nub, (nx - kr - 2, ny - kr - 2))
+        nx = cx + int(ux * k * R * 0.6)
+        ny = cy if prof == "foot" else cy + int(uy * k * R * 0.6)
+        moving = mag > 0.22
+        pygame.draw.circle(surf, th.c["glass2"] if not moving else (110, 88, 26), (nx, ny), kr)
+        knob = self._ring(kr * 2)
+        surf.blit(knob, knob.get_rect(center=(nx, ny)))
+        th.lamp(surf, (nx, ny), on=moving)
