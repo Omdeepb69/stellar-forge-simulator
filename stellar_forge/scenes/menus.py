@@ -1203,11 +1203,10 @@ class PauseScene(Scene):
             items.append(("Save game", self._save))
         if game.net is not None:
             items.append(("Disconnect", self._disconnect))
-        below = game.scenes.top
-        if game.touch.active and type(below).__name__ == "SpaceScene" and game.state is not None:
-            from ..systems.corps import has_contact
-            if has_contact(game.state):          # phones: the Corps channel lives here, not on a button
-                items.append(("Hail Survey Corps", self._hail))
+        if game.state is not None and getattr(game, "space", None) is not None:
+            # always here, in every mode (space, on foot, strongholds, co-op): with no Corps contact yet it
+            # opens the emergency channel, so the option never vanishes
+            items.append(("Hail Survey Corps", self._hail))
         if game.state is not None and (game.net is None or game.net.is_host):
             items.append(("World settings", self._world_settings))
         items += [("Settings", self._settings), ("Save & quit to title", self._title)]
@@ -1236,7 +1235,9 @@ class PauseScene(Scene):
 
     def _hail(self):
         self.game.scenes.pop()
-        self.game.space.corps.hail()
+        corps = getattr(self.game.space, "corps", None)
+        if corps is not None:
+            corps.hail()
 
     def _disconnect(self):
         self.game.stop_multiplayer()

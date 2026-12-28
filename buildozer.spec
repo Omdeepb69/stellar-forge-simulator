@@ -8,7 +8,7 @@ source.include_patterns = assets/**
 source.exclude_dirs = tests,docs,.git,.github,stella,saves,__pycache__,.mypy_cache,.pytest_cache,.buildozer,bin,p4a_recipes
 source.exclude_patterns = *.pyc,*.pyo
 
-version = 0.1.25
+version = 0.1.26
 
 requirements = python3,pygame==2.5.2,numpy,pyjnius,android
 

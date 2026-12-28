@@ -187,3 +187,20 @@ def test_false_alarm_insufficient_credits_bans_immediately(game, monkeypatch):
     sp.corps._pay_penalty_now()
     assert st.corps_banned is True
     assert st.corps_fine == C.PENALTY_FEE
+
+
+def test_pause_menu_always_offers_the_corps(game):
+    """Hail Survey Corps is in the pause menu everywhere (on foot, in space), contact or not."""
+    from stellar_forge.scenes.menus import PauseScene
+    from stellar_forge.scenes.choice import ChoiceScene
+    labels = [it[0] for it in PauseScene(game).menu.items]          # on foot, no Corps contact yet
+    assert "Hail Survey Corps" in labels
+    game.launch(game.scenes.top.planet)
+    for _ in range(60):
+        game.step(1 / 30)
+    p = PauseScene(game)
+    game.scenes.push(p)
+    game.step(1 / 30)
+    p._hail()
+    game.step(1 / 30)
+    assert isinstance(game.scenes.top, ChoiceScene)

@@ -312,7 +312,7 @@ def test_dialogue_uses_touch_words_on_phones(game):
     _touch_game(game)
     game.dialogue.queue.clear()
     game.dialogue.say([("ai", "Press [C] any time in space to hail them")])
-    assert game.dialogue.queue[0][1] == "Hail them any time in space from the Pause menu"
+    assert game.dialogue.queue[0][1] == "Hail them any time from the Pause menu"
 
 
 def test_pc_never_shows_touch_controls(game):

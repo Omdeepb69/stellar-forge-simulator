@@ -7,6 +7,21 @@ physics-driven rocket through an endless seeded galaxy, land on any planet and
 explore its infinite side-scrolling surface, raid ancient strongholds for the
 three Keys, and face the Warlord who destroyed your homeworld.
 
+## Screenshots
+
+| | |
+|---|---|
+| ![On foot on Aster, with the phone controls](docs/screenshots/foot_1600.png) | ![Flying in space: stick, FIRE and LAND](docs/screenshots/space_1600.png) |
+| **On foot**: walk, jump, shoot, and board your rocket | **Space flight**: steer with the stick, fire, land |
+| ![Haven station trade screen](docs/screenshots/station_touch.png) | ![Galaxy map](docs/screenshots/map_1600.png) |
+| **Stations**: trade, refit and take jobs | **Galaxy map**: waypoints and sectors |
+| ![Opening cinematic: the Smiths' forge](docs/screenshots/intro_smiths.png) | ![Opening cinematic: the Voyager wakes](docs/screenshots/intro_voyager.png) |
+| **Opening cinematic**: the story, scored to picture | **The Voyager wakes** |
+| ![Pause menu with Hail Survey Corps](docs/screenshots/pause_1600.png) | ![Next to the rocket, BOARD lit](docs/screenshots/foot_board_1600.png) |
+| **Pause menu**: hail the Survey Corps from anywhere | **Context actions**: buttons light up when there's something to do |
+
+The phone screenshots come from the Android build at a 20:9 screen shape.
+
 ## Run it
 
 ```bash
@@ -136,6 +151,18 @@ within two sectors of home. More strongholds, holding ancient caches, exist
 everywhere.
 
 ## Controls
+
+**Android:** you steer with the left stick. The right-hand buttons (FIRE, JUMP, the action button)
+change with what you're doing. The HUD itself is tappable:
+
+- the radar opens the map;
+- the objective card opens the logbook;
+- your vitals heal you;
+- your rocket opens the outpost;
+- tapping a planet targets it, and tapping it again starts the autopilot.
+
+Pinch to zoom. The pause button holds everything else, including **Hail Survey Corps**.
+
 
 | Space flight | |
 |---|---|
