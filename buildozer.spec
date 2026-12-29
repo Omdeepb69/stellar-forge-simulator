@@ -8,7 +8,7 @@ source.include_patterns = assets/**
 source.exclude_dirs = tests,docs,.git,.github,stella,saves,__pycache__,.mypy_cache,.pytest_cache,.buildozer,bin,p4a_recipes
 source.exclude_patterns = *.pyc,*.pyo
 
-version = 0.1.26
+version = 0.1.27
 
 requirements = python3,pygame==2.5.2,numpy,pyjnius,android
 
@@ -43,6 +43,9 @@ entrypoint = main.py
 
 # Build configuration
 android.accept_sdk_license = True
+# the CI workflow pre-installs a pinned SDK (build-tools 34.0.0, API 33); don't let buildozer
+# chase the newest build-tools (a preview that fails to install and leaves aidl missing)
+android.skip_update = True
 android.archs = arm64-v8a
 
 # Optimise for size
